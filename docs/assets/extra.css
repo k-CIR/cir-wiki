@@ -90,3 +90,466 @@ figure.float-right-box {
     padding: 0.5rem;
     max-width: 400px;
 }
+
+/* ── MRI protocol builder (mrc/mrc-mri-modalities.md) ─────────────────────── */
+.protocol-builder-wrapper {
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--md-code-bg-color);
+    margin: 1.5rem 0 2rem;
+}
+
+.protocol-builder-toolbar {
+    display: flex;
+    align-items: center;
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--md-default-fg-color--lightest);
+    flex-wrap: wrap;
+}
+
+.protocol-builder-legend {
+    display: flex;
+    gap: 0.9rem;
+    font-size: 0.78rem;
+    color: var(--md-default-fg-color--light);
+    flex-wrap: wrap;
+}
+
+.pb-legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+}
+.pb-legend-dot--structural { background: #2563eb; }
+.pb-legend-dot--functional { background: #ea580c; }
+.pb-legend-dot--dwi        { background: #7c3aed; }
+.pb-legend-dot--asl        { background: #0d9488; }
+.pb-legend-dot--setup      { background: #6b7280; }
+.pb-legend-dot--misc       { background: #db2777; }
+
+[data-md-color-scheme="slate"] .pb-legend-dot--structural { background: #60a5fa; }
+[data-md-color-scheme="slate"] .pb-legend-dot--functional { background: #fb923c; }
+[data-md-color-scheme="slate"] .pb-legend-dot--dwi        { background: #a78bfa; }
+[data-md-color-scheme="slate"] .pb-legend-dot--asl        { background: #2dd4bf; }
+[data-md-color-scheme="slate"] .pb-legend-dot--setup      { background: #9ca3af; }
+[data-md-color-scheme="slate"] .pb-legend-dot--misc       { background: #f472b6; }
+
+.protocol-builder-summary {
+    padding: 0.8rem 1rem 1rem;
+}
+
+.protocol-builder-summary-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+}
+
+.protocol-builder-summary-header h3 {
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+.protocol-builder-clear {
+    border: 1px solid var(--md-default-fg-color--lighter);
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color);
+    border-radius: 4px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+}
+.protocol-builder-clear:hover {
+    border-color: var(--md-accent-fg-color);
+    color: var(--md-accent-fg-color);
+}
+
+.protocol-builder-list {
+    list-style: none;
+    margin: 0 0 0.6rem;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    overflow-x: hidden;
+}
+
+.protocol-builder-item {
+    font-size: 0.8rem;
+}
+
+.protocol-builder-empty {
+    display: flex;
+    justify-content: flex-start;
+    font-size: 0.8rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color--light);
+    font-style: italic;
+}
+
+.protocol-builder-item-name {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.protocol-builder-item-name .pb-legend-dot {
+    flex: 0 0 auto;
+}
+
+/* Long sequence/custom-item names truncate with an ellipsis instead of
+   forcing the row (and the whole list) to overflow horizontally. */
+.protocol-builder-item-name-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.protocol-builder-item-time {
+    flex: 0 0 auto;
+    color: var(--md-default-fg-color--light);
+    white-space: nowrap;
+}
+
+.protocol-builder-total {
+    font-size: 0.9rem;
+    border-top: 1px solid var(--md-default-fg-color--lightest);
+    padding-top: 0.5rem;
+}
+
+/* Expandable rows in the "Your protocol" list, revealing each sequence's
+   use-case text. Plain row for manually-added custom items (no extra info).
+   Note: these two summary rules intentionally do NOT use the ".md-typeset"
+   prefix, so Material's own higher-specificity "padding-right" rule (which
+   reserves room for its native chevron icon) still wins over our padding
+   shorthand; only display/gap/alignment need to win here, which they do on
+   cascade order since specificity is otherwise tied. Each row is: drag
+   handle, then the name/time/remove group (".protocol-builder-item-main"),
+   with a tighter gap next to the handle than within that group. */
+.protocol-builder-item-row,
+.protocol-item-details > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.protocol-item-details > summary {
+    font-weight: 400;
+    cursor: pointer;
+    list-style: none;
+}
+
+.protocol-builder-item-row {
+    border-radius: 4px;
+    background: var(--md-default-bg-color);
+}
+
+.protocol-builder-item-main {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.md-typeset .protocol-item-details {
+    border: none;
+    border-radius: 4px;
+    background: var(--md-default-bg-color);
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+}
+
+.md-typeset .protocol-item-details[open] {
+    background: var(--md-default-bg-color);
+}
+
+.protocol-builder-item-info {
+    margin: 0;
+    padding: 0 0.5rem 0.5rem 2.8rem;
+    font-size: 0.74rem;
+    color: var(--md-default-fg-color--light);
+}
+
+.protocol-builder-item-drag {
+    flex: 0 0 auto;
+    cursor: grab;
+    color: var(--md-default-fg-color--light);
+    font-size: 0.9rem;
+    line-height: 1;
+    user-select: none;
+}
+
+.protocol-builder-item-drag:active {
+    cursor: grabbing;
+}
+
+.protocol-builder-item.is-dragging {
+    opacity: 0.5;
+}
+
+.protocol-builder-item-remove {
+    flex: 0 0 auto;
+    border: none;
+    background: none;
+    color: var(--md-default-fg-color--light);
+    cursor: pointer;
+    font-size: 0.75rem;
+    line-height: 1;
+    padding: 0.1rem 0.3rem;
+}
+
+.protocol-builder-item-remove:hover {
+    color: var(--md-accent-fg-color);
+}
+
+/* Expandable sequence category (plain <details>, styled to match the
+   protocol-builder-wrapper/card aesthetic rather than pymdownx.details,
+   since nesting the card grid's raw HTML inside an indented admonition
+   block is unreliable). The ".md-typeset" prefix is required so these
+   rules out-specify Material's built-in ".md-typeset details" admonition
+   styling (blue border, default "note" pencil icon on every <summary>). */
+.md-typeset .sequence-category {
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 8px;
+    background: var(--md-code-bg-color);
+    margin: 1rem 0;
+    padding: 0;
+    overflow: hidden;
+    box-shadow: none;
+}
+
+.sequence-category > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.7rem 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+/* Reserve enough right-hand space for the larger, repositioned chevron
+   below (".md-typeset" prefix needed: Material's own higher-specificity
+   "[dir=ltr] .md-typeset summary{padding-right:1.8rem}" rule would
+   otherwise win over our plain padding shorthand). */
+.md-typeset .sequence-category > summary {
+    padding-right: 2.6rem;
+}
+
+.sequence-category > summary:hover {
+    background: var(--md-default-fg-color--lightest);
+}
+
+/* Material renders its own chevron via summary::after (rotating on [open])
+   and a default "note" pencil icon via summary::before on every <summary>
+   in the content area. Keep the free chevron (enlarged and re-centered
+   below for symmetric, readable spacing), drop the unwanted pencil. */
+.md-typeset .sequence-category > summary::before,
+.md-typeset .protocol-item-details > summary::before {
+    display: none;
+}
+
+.md-typeset .sequence-category > summary::after {
+    top: 50%;
+    right: 1rem;
+    width: 1.3rem;
+    height: 1.3rem;
+    transform: translateY(-50%) rotate(0deg);
+}
+
+.md-typeset .sequence-category[open] > summary::after {
+    transform: translateY(-50%) rotate(90deg);
+}
+
+.sequence-category-body {
+    padding: 0 1rem 1rem;
+    border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.sequence-category-usecase {
+    color: var(--md-default-fg-color--light);
+    font-size: 0.85rem;
+    margin: 0.8rem 0;
+}
+
+/* A category can hold more than one row of cards (e.g. Setup: scout, then
+   a separately color-coded row of non-imaging/misc items). Separate
+   subsequent rows with a divider above their description. */
+.sequence-grid + .sequence-category-usecase {
+    padding-top: 0.8rem;
+    border-top: 1px dashed var(--md-default-fg-color--lightest);
+}
+
+.sequence-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+}
+
+.sequence-card {
+    position: relative;
+    display: flex;
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 8px;
+    background: var(--md-code-bg-color);
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.sequence-card:hover {
+    border-color: var(--md-accent-fg-color);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+.sequence-card:focus-visible {
+    outline: 2px solid var(--md-accent-fg-color);
+    outline-offset: 2px;
+}
+
+.sequence-card.is-selected {
+    border-color: var(--md-accent-fg-color);
+    box-shadow: 0 0 0 1px var(--md-accent-fg-color);
+}
+
+.sequence-card-accent {
+    flex: 0 0 5px;
+}
+.sequence-card[data-category="structural"] .sequence-card-accent { background: #2563eb; }
+.sequence-card[data-category="functional"] .sequence-card-accent { background: #ea580c; }
+.sequence-card[data-category="dwi"]        .sequence-card-accent { background: #7c3aed; }
+.sequence-card[data-category="asl"]        .sequence-card-accent { background: #0d9488; }
+.sequence-card[data-category="setup"]      .sequence-card-accent { background: #6b7280; }
+.sequence-card[data-category="misc"]       .sequence-card-accent { background: #db2777; }
+
+[data-md-color-scheme="slate"] .sequence-card[data-category="structural"] .sequence-card-accent { background: #60a5fa; }
+[data-md-color-scheme="slate"] .sequence-card[data-category="functional"] .sequence-card-accent { background: #fb923c; }
+[data-md-color-scheme="slate"] .sequence-card[data-category="dwi"]        .sequence-card-accent { background: #a78bfa; }
+[data-md-color-scheme="slate"] .sequence-card[data-category="asl"]        .sequence-card-accent { background: #2dd4bf; }
+[data-md-color-scheme="slate"] .sequence-card[data-category="setup"]      .sequence-card-accent { background: #9ca3af; }
+[data-md-color-scheme="slate"] .sequence-card[data-category="misc"]       .sequence-card-accent { background: #f472b6; }
+
+.sequence-card-body {
+    padding: 0.55rem 0.7rem;
+    flex: 1;
+    min-width: 0;
+}
+
+/* Name, time and use-case are stacked vertically (not on the same row) so
+   the title always has the full card width and is never squeezed by the
+   duration. Keep names short (acronyms, e.g. "SWI") so they fit one line;
+   put the full/expanded name in the use-case text below. */
+.sequence-card-name {
+    display: block;
+    font-weight: 600;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sequence-card-time {
+    display: block;
+    font-size: 0.68rem;
+    color: var(--md-default-fg-color--light);
+    white-space: nowrap;
+    margin: 0.1rem 0 0.35rem;
+}
+
+.sequence-card-usecase {
+    font-size: 0.7rem;
+    line-height: 1.35;
+    color: var(--md-default-fg-color--light);
+    margin: 0;
+}
+
+.sequence-card-check {
+    display: none;
+    position: absolute;
+    top: 0.45rem;
+    right: 0.5rem;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--md-accent-fg-color);
+    color: var(--md-primary-bg-color);
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62rem;
+}
+
+.sequence-card.is-selected .sequence-card-check {
+    display: flex;
+}
+
+/* Custom free-text "add your own item" card (Miscellaneous category).
+   Twice the width of a regular card so the inputs have room and aren't
+   cut off. Duration accepts a single field (":", "." or "," as the
+   min/sec separator, or a bare number of minutes) instead of separate
+   minutes/seconds fields. */
+.sequence-card--custom {
+    cursor: default;
+    grid-column: span 2;
+}
+
+.sequence-card--custom:hover {
+    border-color: var(--md-default-fg-color--lightest);
+    box-shadow: none;
+}
+
+.sequence-card-custom-input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--md-default-fg-color--lighter);
+    border-radius: 4px;
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color);
+    font-size: 0.75rem;
+    margin-bottom: 0.4rem;
+    font-family: inherit;
+}
+
+.sequence-card-custom-input:focus {
+    outline: none;
+    border-color: var(--md-accent-fg-color);
+}
+
+.sequence-card-custom-textarea {
+    resize: vertical;
+    min-height: 2.2rem;
+}
+
+.sequence-card-custom-add {
+    width: 100%;
+    border: 1px solid var(--md-accent-fg-color);
+    background: none;
+    color: var(--md-accent-fg-color);
+    border-radius: 4px;
+    padding: 0.3rem 0.5rem;
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.sequence-card-custom-add:hover {
+    background: var(--md-accent-fg-color);
+    color: var(--md-accent-bg-color, #fff);
+}

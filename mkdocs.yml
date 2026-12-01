@@ -63,6 +63,7 @@ extra_javascript:
   - https://cdn.jsdelivr.net/npm/marked@15/marked.min.js
   - javascripts/ginger-config.js
   - javascripts/ginger-chat.js
+  - javascripts/protocol-builder.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 markdown_extensions:
@@ -171,6 +172,7 @@ nav:
     - mrc/index.md
     - mrc/mrc-bids.md
     - mrc/mrc-cir-protocol.md
+    - mrc/3T-mri-sequences.md
     # - mrc/mrc-cir-data-template.md
     - Response Equipment: 
         - mrc/response-equipment/
