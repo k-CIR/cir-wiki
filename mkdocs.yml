@@ -43,7 +43,6 @@ theme:
       - content.action.view
       - content.action.edit
       - navigation.instant
-      - navigation.instant.preview
       - navigation.tabs
       - navigation.tabs.sticky
       - navigation.path
