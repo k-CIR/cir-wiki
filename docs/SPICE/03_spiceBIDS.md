@@ -45,7 +45,7 @@ Before you start, make sure you have an understanding of the data collected for 
 This approach assume your data is organized as it is delivered from CIR, i.e. on SPICE in `/data/projects/yourproject/raw/mri` - if you have renamed it, moved it, converted or transformed it already - you will run in to problems.
 
 ## 1. Get repositories
-Clone the two repositories mentioned above, [cir-utils](https://github.com/k-CIR/cir-utils) to your project folder on SPICE and [cir-utils-serve](https://github.com/k-CIR/cir-utils-serve) to your local computer. If you are new to git and github, plenty of guides are available [online](https://google.com/search?q=git+github+tutorial+how to clone a repository). And there is a brief description on how to set up git with an SSH key for authentication in the [SPICE wiki page: version control with git](https://k-cir.github.io/cir-wiki/SPICE/02_best_practice/#version-control-with-git).
+Clone the two repositories mentioned above, [cir-utils](https://github.com/k-CIR/cir-utils) to your project folder on SPICE and [cir-utils-serve](https://github.com/k-CIR/cir-utils-serve) to your local computer. If you are new to git and github, plenty of guides are available [online](https://google.com/search?q=git+github+tutorial+how to clone a repository). To learn more about git and version control, we give a much appreciated PhD-course ([Collaborative Research with Git](https://doctoralcourses.application.ki.se/fubasextern/info?kurs=K8F6106), 1.5 HEC) every year.
 
 ## 2. Connect to SPICE and start the server
 Run the `ssh-connect.sh` script from the `cir-utils-serve` repository on your local computer: `bash ssh-connect.sh`. On Windows, it is easiest to use [Git Bash](https://git-scm.com/install/windows)). This will prompt you for your SPICE username, project name and password (if you don't have SSH keys setup). After connection, the script will set up port forwarding for you to be able to access the server running on SPICE from your local computer. On connection, it prints a URL, unique to this session, to terminal that you can open (ctrl+click link in Git Bash) in your local browser to access the interface for running dcm2bids on SPICE.
@@ -60,15 +60,10 @@ What it looks like when user **nikedv** connects to project **capsi** using an S
 ## Modality specific processing.
 Now that you have the interface set up - see the respective pages for the different modalities available for BIDSification, dependning on what data is available in your project.
 
-<p style="text-align: left; font-size: 36px; font-weight: bold;">
-  <a href="https://k-cir.github.io/cir-wiki/mrc/mrc-bids/" target="_blank">
-    - MRI to BIDS
-  </a>
-  <a href="https://k-cir.github.io/cir-wiki/bmic/03_bmic_bids/04_BIDS_on_SPICE/" target="_blank"><br>
-  - PET to BIDS</a><br>
-  <a href="https://k-cir.github.io/cir-wiki/natmeg/software/bids/" target="_blank">
-  - MEG to BIDS
-  </a>
+<p markdown="1" style="text-align: left; font-size: 36px; font-weight: bold;">
+[- MRI to BIDS](../mrc/mrc-bids.md)<br>
+[- PET to BIDS](../bmic/02_bmic_spice/01_BIDS_on_SPICE.md)<br>
+[- MEG to BIDS](../natmeg/software/bids.md)
 </p>
 
 ![Edit this page screenshot]({{ picture_path }}/mr-bids11.png){ width="850" }
