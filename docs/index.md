@@ -15,6 +15,8 @@ This wiki is updated and maintained by a community of imaging researchers at KI.
 
 We are happy to announce that the contributor of the year 2026 is [Guusje Haver](https://ki.se/en/people/guusje-haver), for her outstanding contributions of tools and documentation for working with [PET data on the SPICE server](bmic/02_bmic_spice/01_BIDS_on_SPICE.md). This year's award is a high-quality, custom branded mug, suitable for enjoying a cup of coffee or tea while working with imaging data.
 
+If you want to contribute to the wiki-pages and be considered for the next contributor of the year award, check out the pages for [how to edit](/docs/02_how_to_edit_wiki.md) and [how to contribute](/docs/03_how_to_contribute.md).
+
 ![Contributor of the year 2026 award mug]({{ picture_path }}/mug_2026.png){ width="900" }
 /// caption
     attrs: {class: narrow-caption}
