@@ -13,7 +13,7 @@ For more information about CIR, please visit the [CIR website](https://www.kcir.
 ## Contributor of the year 2026
 This wiki is updated and maintained by a community of imaging researchers at KI. The CIR core team would like to thank all contributors for their efforts and support in keeping the wiki a useful resource for the CIR community and give special recognition to the most active contributor of the year.
 
-We are happy to announce that the contributor of the year 2026 is [Guusje Haver](https://ki.se/en/people/guusje-haver), for her outstanding contributions of tools and documentation for working with [PET data on the SPICE server](bmic/02_bmic_spice/01_BIDS_on_SPICE.md). This years award is a high-quality, custom branded mug, suitable for enjoying a cup of coffee or tea while working with imaging data.
+We are happy to announce that the contributor of the year 2026 is [Guusje Haver](https://ki.se/en/people/guusje-haver), for her outstanding contributions of tools and documentation for working with [PET data on the SPICE server](bmic/02_bmic_spice/01_BIDS_on_SPICE.md). This year's award is a high-quality, custom branded mug, suitable for enjoying a cup of coffee or tea while working with imaging data.
 
 ![Data flow]({{ picture_path }}/mug_2026.png){ width="900" }
 /// caption
