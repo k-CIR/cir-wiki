@@ -1,0 +1,6 @@
+mkdocs
+mkdocs-material
+pymdown-extensions
+mkdocs-include-dir-to-nav
+mkdocs-macros-plugin
+mkdocs-table-reader-plugin
