@@ -98,6 +98,13 @@ markdown_extensions:
 validation:
   links:
     absolute_links: relative_to_docs
+# Files matching these patterns are not built into the public site (no page,
+# no nav entry, not in the search index) but still exist under docs/, so
+# CIRI's chat backend — which indexes the raw docs/ source directly rather
+# than the built site — still reads and can cite them. Convention: prefix
+# such CIRI-only reference files with "_ciri_".
+exclude_docs: |
+  **/_ciri_*.md
 plugins:
   - search
   - include_dir_to_nav:
