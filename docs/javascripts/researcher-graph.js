@@ -1,9 +1,30 @@
 /* Researcher–Project force-directed graph for the Active Projects page.
  * Requires D3 v7 to be loaded before this script.
  * Works with MkDocs Material instant navigation via document$.subscribe().
+ *
+ * The graph is built from two hand-editable CSV files (no build step needed):
+ *   - researchers.csv : name, link, skill1..skill5
+ *   - projects.csv    : name, summary, status, researcher1..researcher5,
+ *                        3T, 7T, MEG, EEG, PET-CT (binary flags), link
+ * Projects reference researchers by name; those names are matched
+ * (case-insensitively) against researchers.csv to build the graph edges.
+ * Skills are optional per-researcher tags; when the "Show skills" toggle is
+ * on, each distinct skill becomes its own node connected to every researcher
+ * who lists it.
  */
 (function () {
   "use strict";
+
+  var MODALITY_COLUMNS = [
+    { col: "3T", label: "3T MRI" },
+    { col: "7T", label: "7T MRI" },
+    { col: "MEG", label: "MEG" },
+    { col: "EEG", label: "EEG" },
+    { col: "PET-CT", label: "PET-CT" }
+  ];
+
+  var RESEARCHER_COLUMNS = ["researcher1", "researcher2", "researcher3", "researcher4", "researcher5"];
+  var SKILL_COLUMNS = ["skill1", "skill2", "skill3", "skill4", "skill5"];
 
   function init() {
     var svgEl = document.getElementById("researcher-graph-svg");
@@ -14,25 +35,203 @@
 
     var wrapper = svgEl.closest(".researcher-graph-wrapper");
     var width = (wrapper ? wrapper.clientWidth : 800) || 800;
-    var height = 560;
+    var height = 672; // 560 + 20%
 
-    fetch("./data.json")
-      .then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
+    Promise.all([
+      fetch("./researchers.csv").then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status + " loading researchers.csv");
+        return r.text();
+      }),
+      fetch("./projects.csv").then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status + " loading projects.csv");
+        return r.text();
       })
-      .then(function (data) {
+    ])
+      .then(function (results) {
+        var researcherRows = csvToObjects(results[0]);
+        var projectRows = csvToObjects(results[1]);
+        var data = buildGraphData(researcherRows, projectRows);
         render(data, width, height);
       })
       .catch(function (err) {
-        console.error("[researcher-graph] Failed to load data.json:", err);
+        console.error("[researcher-graph] Failed to load researchers.csv / projects.csv:", err);
       });
+  }
+
+  // ── CSV parsing (RFC4180-ish: quoted fields, embedded commas/quotes) ───────
+  function parseCSV(text) {
+    text = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var rows = [];
+    var row = [];
+    var field = "";
+    var inQuotes = false;
+
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; }
+          else { inQuotes = false; }
+        } else {
+          field += c;
+        }
+      } else if (c === '"') {
+        inQuotes = true;
+      } else if (c === ",") {
+        row.push(field);
+        field = "";
+      } else if (c === "\n") {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+      } else {
+        field += c;
+      }
+    }
+    if (field.length || row.length) {
+      row.push(field);
+      rows.push(row);
+    }
+    // Drop blank trailing/stray rows (e.g. trailing newline in the file)
+    return rows.filter(function (r) { return !(r.length === 1 && r[0].trim() === ""); });
+  }
+
+  function csvToObjects(text) {
+    var rows = parseCSV(text);
+    if (!rows.length) return [];
+    var headers = rows[0].map(function (h) { return h.trim(); });
+    return rows.slice(1).map(function (r) {
+      var obj = {};
+      headers.forEach(function (h, idx) {
+        obj[h] = (r[idx] !== undefined ? r[idx] : "").trim();
+      });
+      return obj;
+    });
+  }
+
+  // Lenient truthy parsing so the CSV can be edited with TRUE/FALSE, x/blank,
+  // yes/no, or 1/0 — whatever is most natural in a spreadsheet tool.
+  function truthy(v) {
+    if (!v) return false;
+    var s = String(v).trim().toLowerCase();
+    return s === "true" || s === "1" || s === "x" || s === "yes" || s === "y";
+  }
+
+  function slugify(name) {
+    return (
+      "n-" +
+      String(name)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "")
+    );
+  }
+
+  // Builds the {nodes, links, skillNodes, skillLinks} structure the renderer
+  // expects, from the two parsed CSV row sets. `nodes`/`links` cover
+  // researchers and projects only (always shown); `skillNodes`/`skillLinks`
+  // are the optional extra layer added when the "Show skills" toggle is on.
+  function buildGraphData(researcherRows, projectRows) {
+    var nodes = [];
+    var links = [];
+    var researcherByName = {};
+    var skillById = {};
+    var skillLinks = [];
+    var skillLinkKeys = {};
+
+    researcherRows.forEach(function (r) {
+      if (!r.name) return;
+      var skills = SKILL_COLUMNS
+        .map(function (col) { return (r[col] || "").trim(); })
+        .filter(Boolean);
+
+      var node = {
+        id: "r-" + slugify(r.name),
+        label: r.name,
+        type: "researcher",
+        link: r.link || "",
+        skills: skills
+      };
+      nodes.push(node);
+      researcherByName[r.name.trim().toLowerCase()] = node;
+
+      skills.forEach(function (skillName) {
+        var skillKey = skillName.toLowerCase();
+        var skillId = "sk-" + slugify(skillName);
+        if (!skillById[skillKey]) {
+          skillById[skillKey] = { id: skillId, label: skillName, type: "skill" };
+        }
+        var linkKey = node.id + "|" + skillId;
+        if (!skillLinkKeys[linkKey]) {
+          skillLinkKeys[linkKey] = true;
+          skillLinks.push({ source: node.id, target: skillId, kind: "skill" });
+        }
+      });
+    });
+
+    projectRows.forEach(function (p) {
+      if (!p.name) return;
+      var id = "p-" + slugify(p.name);
+      var modalities = MODALITY_COLUMNS
+        .filter(function (m) { return truthy(p[m.col]); })
+        .map(function (m) { return m.label; });
+
+      nodes.push({
+        id: id,
+        label: p.name,
+        type: "project",
+        status: p.status || "Active",
+        description: p.summary || "",
+        modalities: modalities,
+        link: p.link || ""
+      });
+
+      RESEARCHER_COLUMNS.forEach(function (col) {
+        var rName = p[col];
+        if (!rName) return;
+        var rNode = researcherByName[rName.trim().toLowerCase()];
+        if (!rNode) {
+          console.warn(
+            '[researcher-graph] Project "' + p.name + '" references unknown researcher "' +
+              rName + '" — add a matching row to researchers.csv.'
+          );
+          return;
+        }
+        links.push({ source: rNode.id, target: id, kind: "project" });
+      });
+    });
+
+    var skillNodes = Object.keys(skillById).map(function (k) { return skillById[k]; });
+
+    // Hide orphan researchers: anyone not connected to at least one project
+    // is dropped entirely (not just dimmed), along with any of their skill
+    // links/nodes that would otherwise be left dangling with no connections.
+    var connectedResearcherIds = new Set(
+      links.map(function (l) { return l.source; })
+    );
+    nodes = nodes.filter(function (n) {
+      return n.type !== "researcher" || connectedResearcherIds.has(n.id);
+    });
+    skillLinks = skillLinks.filter(function (l) {
+      return connectedResearcherIds.has(l.source);
+    });
+    var skillIdsStillLinked = new Set(skillLinks.map(function (l) { return l.target; }));
+    skillNodes = skillNodes.filter(function (n) { return skillIdsStillLinked.has(n.id); });
+
+    return { nodes: nodes, links: links, skillNodes: skillNodes, skillLinks: skillLinks };
   }
 
   function render(rawData, width, height) {
     // Deep-copy so D3 can mutate freely across re-renders
     var nodes = rawData.nodes.map(function (d) { return Object.assign({}, d); });
     var links = rawData.links.map(function (d) { return Object.assign({}, d); });
+    // Optional skill layer: kept out of `nodes`/`links` until the "Show
+    // skills" toggle is switched on (see setSkillsVisible below).
+    var skillNodesAll = (rawData.skillNodes || []).map(function (d) { return Object.assign({}, d); });
+    var skillLinksAll = (rawData.skillLinks || []).map(function (d) { return Object.assign({}, d); });
+    var skillsVisible = false;
 
     // ── Colour scheme (respects Material light / dark mode) ──────────────────
     var isDark = document.body.getAttribute("data-md-color-scheme") === "slate";
@@ -41,7 +240,9 @@
       projectActive   : isDark ? "#fb923c" : "#ea580c",
       projectPlanning : isDark ? "#a78bfa" : "#7c3aed",
       projectCompleted: "#3bb367",
+      skill      : isDark ? "#f472b6" : "#db2777",
       link       : isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)",
+      skillLink  : isDark ? "rgba(244,114,182,0.35)" : "rgba(219,39,119,0.3)",
       label      : isDark ? "#d1d5db" : "#1f2937",
       labelStroke: isDark ? "#0f172a" : "#ffffff",
       dim        : 0.12,
@@ -49,9 +250,26 @@
 
     function nodeColor(d) {
       if (d.type === "researcher") return C.researcher;
+      if (d.type === "skill") return C.skill;
       if (d.status === "Planning") return C.projectPlanning;
       if (d.status === "Completed") return C.projectCompleted;
       return C.projectActive;
+    }
+
+    function nodeRadius(d) {
+      if (d.type === "project") return 26;
+      if (d.type === "skill") return 14;
+      return 19;
+    }
+
+    function findNode(id) {
+      return nodes.find(function (n) { return n.id === id; });
+    }
+
+    function linkKey(d) {
+      var s = d.source && d.source.id !== undefined ? d.source.id : d.source;
+      var t = d.target && d.target.id !== undefined ? d.target.id : d.target;
+      return s + "→" + t + "|" + (d.kind || "");
     }
 
     // ── SVG setup ─────────────────────────────────────────────────────────────
@@ -63,29 +281,57 @@
 
     var g = svg.append("g").attr("class", "rg-zoom-layer");
 
-    svg.call(
-      d3.zoom()
-        .scaleExtent([0.35, 4])
-        .on("zoom", function (event) { g.attr("transform", event.transform); })
-    );
+    var zoomBehavior = d3.zoom()
+      .scaleExtent([0.15, 4])
+      .on("zoom", function (event) { g.attr("transform", event.transform); });
+
+    svg.call(zoomBehavior);
+
+    // Start zoomed out well below 1:1 so the whole graph is visible up
+    // front, scaling around the same centre point the force simulation
+    // centers nodes on. The base scale is nudged in by 4 "steps", each
+    // worth the same ~1.15x factor d3-zoom's default wheelDelta applies
+    // per mouse-wheel notch (2^(100 * 0.002) for a standard 100px tick),
+    // i.e. as if the user had scrolled to zoom in 4 times from 0.5.
+    var baseZoomScale = 0.5;
+    var wheelStepFactor = Math.pow(2, 100 * 0.002);
+    var initialScale = baseZoomScale * Math.pow(wheelStepFactor, 4);
+    var initialZoom = d3.zoomIdentity
+      .translate(width / 2, height / 2)
+      .scale(initialScale)
+      .translate(-width / 2, -height / 2);
+    svg.call(zoomBehavior.transform, initialZoom);
 
     // ── Force simulation ───────────────────────────────────────────────────────
+    // Weak forceX/forceY pull every node gently toward the centre in
+    // addition to forceCenter (which only recentres the overall centroid),
+    // so disconnected clusters drift apart less and sit closer together.
+    //
+    // Skill nodes get a separate, longer link distance plus a forceRadial
+    // that pulls them onto a fixed ring around the centre (strength 0 for
+    // every other node, so it's a no-op until skills are shown). Without
+    // this, skill nodes free-float among the researcher/project cluster and
+    // their edges cross it messily; pinning them to an outer ring turns
+    // that into a cleaner "halo" with far fewer crossings, since skill
+    // edges then mostly radiate outward instead of cutting back inward.
+    var skillRingRadius = Math.max(220, Math.min(width, height) * 0.42);
     var simulation = d3.forceSimulation(nodes)
-      .force("link",    d3.forceLink(links).id(function (d) { return d.id; }).distance(130))
-      .force("charge",  d3.forceManyBody().strength(-420))
+      .force("link",    d3.forceLink(links).id(function (d) { return d.id; })
+        .distance(function (d) { return d.kind === "skill" ? 120 : 100; }))
+      .force("charge",  d3.forceManyBody().strength(-260))
       .force("center",  d3.forceCenter(width / 2, height / 2))
-      .force("collide", d3.forceCollide(52));
+      .force("collide", d3.forceCollide(36))
+      .force("x",       d3.forceX(width / 2).strength(0.05))
+      .force("y",       d3.forceY(height / 2).strength(0.05))
+      .force("skillRing", d3.forceRadial(skillRingRadius, width / 2, height / 2)
+        .strength(function (d) { return d.type === "skill" ? 0.5 : 0; }));
 
-    // ── Links ──────────────────────────────────────────────────────────────────
-    var linkSel = g.append("g")
-      .attr("class", "rg-links")
-      .selectAll("line")
-      .data(links)
-      .join("line")
-      .attr("stroke", C.link)
-      .attr("stroke-width", 1.8);
+    // ── Links & nodes groups ───────────────────────────────────────────────────
+    var linkLayer = g.append("g").attr("class", "rg-links");
+    var nodeLayer = g.append("g").attr("class", "rg-nodes");
+    var linkSel = linkLayer.selectAll("line");
+    var nodeSel = nodeLayer.selectAll("g");
 
-    // ── Nodes ──────────────────────────────────────────────────────────────────
     var drag = d3.drag()
       .on("start", function (event, d) {
         if (!event.active) simulation.alphaTarget(0.3).restart();
@@ -99,59 +345,85 @@
         d.fx = null; d.fy = null;
       });
 
-    var nodeSel = g.append("g")
-      .attr("class", "rg-nodes")
-      .selectAll("g")
-      .data(nodes)
-      .join("g")
-      .attr("class", function (d) { return "rg-node rg-node--" + d.type; })
-      .style("cursor", "pointer")
-      .call(drag);
-
-    nodeSel.append("circle")
-      .attr("r", function (d) { return d.type === "project" ? 26 : 19; })
-      .attr("fill", nodeColor)
-      .attr("stroke", C.labelStroke)
-      .attr("stroke-width", 2);
-
-    nodeSel.append("text")
-      .text(function (d) { return d.label; })
-      .attr("text-anchor", "middle")
-      .attr("dy", function (d) { return d.type === "project" ? 43 : 35; })
-      .attr("font-size", "11px")
-      .attr("font-family", "var(--md-text-font, sans-serif)")
-      .attr("fill", C.label)
-      .attr("paint-order", "stroke")
-      .attr("stroke", C.labelStroke)
-      .attr("stroke-width", 3)
-      .attr("stroke-linejoin", "round")
-      .call(wrapText, 90); // wrap long labels
-
     // ── Tooltip ────────────────────────────────────────────────────────────────
     var tooltip = d3.select("#researcher-graph-tooltip");
 
-    nodeSel
-      .on("mouseover", function (event, d) {
-        var html = "<strong>" + d.label + "</strong>";
-        if (d.type === "researcher") {
-          html += "<br><em>" + d.role + "</em><br>" + d.department;
-        } else {
-          html += "<br><em>Status: " + d.status + "</em><br>" + d.description;
-          if (Array.isArray(d.modalities) && d.modalities.length) {
-            html += "<br><em>Modalities: " + d.modalities.join(", ") + "</em>";
-          }
-        }
-        tooltip.html(html).style("opacity", "1");
-      })
-      .on("mousemove", function (event) {
-        var rect = document.getElementById("researcher-graph-svg").getBoundingClientRect();
-        tooltip
-          .style("left", (event.clientX - rect.left + 14) + "px")
-          .style("top",  (event.clientY - rect.top  - 14) + "px");
-      })
-      .on("mouseout", function () {
-        tooltip.style("opacity", "0");
-      });
+    // Rebuilds the link/node DOM selections from the current `links`/`nodes`
+    // arrays via a key-based join, so skill nodes can be added or removed
+    // later (setSkillsVisible) without disturbing existing elements.
+    function updateSelections() {
+      linkSel = linkLayer.selectAll("line")
+        .data(links, linkKey)
+        .join(
+          function (enter) {
+            return enter.append("line")
+              .attr("stroke", function (d) { return d.kind === "skill" ? C.skillLink : C.link; })
+              .attr("stroke-dasharray", function (d) { return d.kind === "skill" ? "4,3" : null; })
+              .attr("stroke-width", 1.8);
+          },
+          function (update) { return update; },
+          function (exit) { return exit.remove(); }
+        );
+
+      nodeSel = nodeLayer.selectAll("g")
+        .data(nodes, function (d) { return d.id; })
+        .join(
+          function (enter) {
+            var ng = enter.append("g")
+              .attr("class", function (d) { return "rg-node rg-node--" + d.type; })
+              .style("cursor", "pointer")
+              .call(drag);
+
+            ng.append("circle")
+              .attr("r", nodeRadius)
+              .attr("fill", nodeColor)
+              .attr("stroke", C.labelStroke)
+              .attr("stroke-width", 2);
+
+            ng.append("text")
+              .text(function (d) { return d.label; })
+              .attr("text-anchor", "middle")
+              .attr("dy", function (d) { return d.type === "project" ? 43 : 35; })
+              .attr("font-size", "11px")
+              .attr("font-family", "var(--md-text-font, sans-serif)")
+              .attr("fill", C.label)
+              .attr("paint-order", "stroke")
+              .attr("stroke", C.labelStroke)
+              .attr("stroke-width", 3)
+              .attr("stroke-linejoin", "round")
+              .call(wrapText, 90); // wrap long labels
+
+            ng
+              .on("mouseover", function (event, d) {
+                var html = "<strong>" + d.label + "</strong>";
+                if (d.type === "project" && Array.isArray(d.modalities) && d.modalities.length) {
+                  var chips = d.modalities
+                    .map(function (m) { return '<span class="project-list-item__modality">' + escapeHtml(m) + "</span>"; })
+                    .join("");
+                  html += '<div class="researcher-graph-tooltip__modalities">' + chips + "</div>";
+                }
+                tooltip.html(html).style("opacity", "1");
+              })
+              .on("mousemove", function (event) {
+                var rect = document.getElementById("researcher-graph-svg").getBoundingClientRect();
+                tooltip
+                  .style("left", (event.clientX - rect.left + 14) + "px")
+                  .style("top",  (event.clientY - rect.top  - 14) + "px");
+              })
+              .on("mouseout", function () {
+                tooltip.style("opacity", "0");
+              })
+              .on("click", function (event, d) {
+                event.stopPropagation();
+                if (selectedId === d.id) { resetHighlight(); } else { highlightNode(d, { reorder: true }); }
+              });
+
+            return ng;
+          },
+          function (update) { return update; },
+          function (exit) { return exit.remove(); }
+        );
+    }
 
     // ── Click-to-highlight ─────────────────────────────────────────────────────
     var selectedId = null;
@@ -229,11 +501,20 @@
       });
 
       // Projects related to the selection: the project itself when a project
-      // node is selected, or its connected projects when a researcher is
-      // selected (links only ever connect a researcher to a project).
-      var relatedProjectIds = d.type === "project"
-        ? new Set([d.id])
-        : new Set(Array.from(neighbors).filter(function (id) { return id !== d.id; }));
+      // node is selected, or its directly-connected projects when a
+      // researcher or skill node is selected. Neighbors may also include
+      // skill or researcher nodes (not just projects) once the skill layer
+      // is visible, so filter explicitly by type instead of assuming.
+      var relatedProjectIds = new Set();
+      if (d.type === "project") {
+        relatedProjectIds.add(d.id);
+      } else {
+        neighbors.forEach(function (id) {
+          if (id === d.id) return;
+          var n = findNode(id);
+          if (n && n.type === "project") relatedProjectIds.add(id);
+        });
+      }
 
       collapseAllListItems();
       Object.keys(listItemEls).forEach(function (id) {
@@ -250,10 +531,9 @@
 
     svg.on("click", resetHighlight);
 
-    nodeSel.on("click", function (event, d) {
-      event.stopPropagation();
-      if (selectedId === d.id) { resetHighlight(); } else { highlightNode(d, { reorder: true }); }
-    });
+    // Initial draw of links/nodes (researchers + projects only; skills are
+    // added by setSkillsVisible when the toggle is switched on).
+    updateSelections();
 
     // ── Project list (below the graph) ──────────────────────────────────────────
     var listContainer = document.getElementById("project-list");
@@ -315,14 +595,32 @@
 
         var contributorsHtml = contributors
           .map(function (r) {
-            return "<li>" + escapeHtml(r.label) +
-              ' <span class="project-list-item__role">(' + escapeHtml(r.role) + ", " + escapeHtml(r.department) + ")</span></li>";
+            var nameHtml = r.link
+              ? '<a href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(r.label) + "</a>"
+              : escapeHtml(r.label);
+            var skillChips = (Array.isArray(r.skills) ? r.skills : [])
+              .map(function (s) {
+                return '<a class="project-list-item__researcher-skill" href="01_skills/#' +
+                  encodeURIComponent(s) + '">' + escapeHtml(s) + "</a>";
+              })
+              .join("");
+            var skillsHtml = skillChips
+              ? ' <span class="project-list-item__researcher-skills">' + skillChips + "</span>"
+              : "";
+            return "<li>" + nameHtml + skillsHtml + "</li>";
           })
           .join("");
 
+        var linkHtml = p.link
+          ? '<p class="project-list-item__contributors-label">' +
+              '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '">Link to project page</a>' +
+            "</p>"
+          : "";
+
         body.innerHTML =
-          '<p class="project-list-item__description">' + escapeHtml(p.description) + "</p>" +
-          '<p class="project-list-item__contributors-label">Contributors:</p>' +
+          '<p class="project-list-item__description">' + linkifyText(p.description) + "</p>" +
+          linkHtml +
+          '<p class="project-list-item__contributors-label">Researchers:</p>' +
           '<ul class="project-list-item__contributors">' + contributorsHtml + "</ul>";
 
         item.appendChild(header);
@@ -343,24 +641,72 @@
       });
     }
 
+    // Supports simple Markdown-style links in free-text CSV fields (e.g. the
+    // project "summary" column), so editors can write
+    // "See [this link](https://example.com) for details." without needing
+    // to hand-write HTML in the CSV. Only http(s) URLs are linkified; any
+    // other text (including unmatched brackets) is escaped as plain text.
+    function linkifyText(str) {
+      var text = String(str == null ? "" : str);
+      var linkPattern = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+      var html = "";
+      var lastIndex = 0;
+      var match;
+      while ((match = linkPattern.exec(text)) !== null) {
+        html += escapeHtml(text.slice(lastIndex, match.index));
+        html +=
+          '<a href="' + escapeHtml(match[2]) + '" target="_blank" rel="noopener noreferrer">' +
+          escapeHtml(match[1]) + "</a>";
+        lastIndex = match.index + match[0].length;
+      }
+      html += escapeHtml(text.slice(lastIndex));
+      return html;
+    }
+
     // ── Text filter ────────────────────────────────────────────────────────────
     var filterInput = document.getElementById("graph-filter");
+
+    // Re-run whenever the query changes AND whenever the underlying node set
+    // changes (e.g. the "Show skills" toggle), so a query matching a skill
+    // name doesn't require retyping after turning skills on/off.
+    function applyTextFilter() {
+      if (!filterInput) return false;
+      var q = filterInput.value.trim().toLowerCase();
+      if (!q) return false;
+      var matchIds = new Set(
+        nodes
+          .filter(function (n) { return n.label.toLowerCase().includes(q); })
+          .map(function (n) { return n.id; })
+      );
+
+      // Expand each match to its direct neighbours too, the same as
+      // clicking a node would — so e.g. searching a skill also lights up
+      // the researchers who have it, not just the skill bubble itself.
+      var visibleIds = new Set(matchIds);
+      links.forEach(function (l) {
+        var s = l.source.id !== undefined ? l.source.id : l.source;
+        var t = l.target.id !== undefined ? l.target.id : l.target;
+        if (matchIds.has(s)) visibleIds.add(t);
+        if (matchIds.has(t)) visibleIds.add(s);
+      });
+
+      nodeSel.style("opacity", function (n) { return visibleIds.has(n.id) ? 1 : C.dim; });
+      linkSel.style("opacity", function (l) {
+        var s = l.source.id !== undefined ? l.source.id : l.source;
+        var t = l.target.id !== undefined ? l.target.id : l.target;
+        return (visibleIds.has(s) && visibleIds.has(t)) ? 1 : C.dim;
+      });
+      Object.keys(listItemEls).forEach(function (id) {
+        listItemEls[id].item.classList.toggle("rg-dim", !visibleIds.has(id));
+      });
+      return true;
+    }
+
     if (filterInput) {
       filterInput.value = "";
       // Use .oninput (property) to avoid stacking listeners on re-render
       filterInput.oninput = function () {
-        var q = this.value.trim().toLowerCase();
-        if (!q) { resetHighlight(); return; }
-        var matchIds = new Set(
-          nodes
-            .filter(function (n) { return n.label.toLowerCase().includes(q); })
-            .map(function (n) { return n.id; })
-        );
-        nodeSel.style("opacity", function (n) { return matchIds.has(n.id) ? 1 : C.dim; });
-        linkSel.style("opacity", C.dim);
-        Object.keys(listItemEls).forEach(function (id) {
-          listItemEls[id].item.classList.toggle("rg-dim", !matchIds.has(id));
-        });
+        if (!applyTextFilter()) resetHighlight();
       };
     }
 
@@ -386,11 +732,24 @@
         if (matchedProjectIds.has(s)) matchedIds.add(t);
         if (matchedProjectIds.has(t)) matchedIds.add(s);
       });
+      // Extend to skill nodes attached to a matched researcher (skill links
+      // only ever connect a researcher to a skill, never a project, so this
+      // can't pull in unrelated projects).
+      links.forEach(function (l) {
+        if (l.kind !== "skill") return;
+        var s = l.source.id !== undefined ? l.source.id : l.source;
+        var t = l.target.id !== undefined ? l.target.id : l.target;
+        if (matchedIds.has(s)) matchedIds.add(t);
+        if (matchedIds.has(t)) matchedIds.add(s);
+      });
 
       nodeSel.style("opacity", function (n) { return matchedIds.has(n.id) ? 1 : C.dim; });
       linkSel.style("opacity", function (l) {
         var s = l.source.id !== undefined ? l.source.id : l.source;
         var t = l.target.id !== undefined ? l.target.id : l.target;
+        if (l.kind === "skill") {
+          return (matchedIds.has(s) || matchedIds.has(t)) ? 1 : C.dim;
+        }
         return (matchedProjectIds.has(s) || matchedProjectIds.has(t)) ? 1 : C.dim;
       });
 
@@ -424,6 +783,74 @@
         };
       });
     }
+
+    // ── Skill nodes (optional layer) ─────────────────────────────────────────────
+    // Adds/removes the per-researcher skill nodes & links from the live
+    // simulation. Existing researcher/project node objects (and their x/y)
+    // are never touched, so toggling skills on/off doesn't reshuffle them.
+    function setSkillsVisible(visible) {
+      if (visible === skillsVisible) return;
+      skillsVisible = visible;
+
+      if (visible) {
+        skillNodesAll.forEach(function (n) { nodes.push(n); });
+        skillLinksAll.forEach(function (l) { links.push(l); });
+      } else {
+        var skillNodeIds = new Set(skillNodesAll.map(function (n) { return n.id; }));
+        nodes = nodes.filter(function (n) { return !skillNodeIds.has(n.id); });
+        links = links.filter(function (l) { return l.kind !== "skill"; });
+      }
+
+      simulation.nodes(nodes);
+      simulation.force("link").links(links);
+      simulation.alpha(0.6).restart();
+      updateSelections();
+      resetHighlight();
+      // Re-apply whichever filter is currently active against the new node
+      // set (a search query takes priority over the modality chips, same as
+      // when both would otherwise be driven by separate user actions).
+      if (!applyTextFilter() && activeModalities.size) {
+        applyModalityFilter();
+      }
+
+      var legendSkillEl = document.getElementById("legend-skill");
+      if (legendSkillEl) legendSkillEl.style.display = visible ? "" : "none";
+    }
+
+    var skillsToggleEl = document.getElementById("skills-toggle");
+    if (skillsToggleEl) {
+      skillsToggleEl.checked = false;
+      // Use .onchange (property) to avoid stacking listeners on re-render
+      skillsToggleEl.onchange = function () {
+        setSkillsVisible(skillsToggleEl.checked);
+      };
+    }
+
+    // ── Deep link: ?skill=<name> ─────────────────────────────────────────────────
+    // Lets other pages (e.g. the Skills page) link straight into the graph
+    // with a given skill node highlighted, turning the skill layer on first
+    // if it isn't already.
+    (function applySkillDeepLink() {
+      var params = new URLSearchParams(window.location.search);
+      var skillParam = params.get("skill");
+      if (!skillParam) return;
+
+      if (!skillsVisible) {
+        setSkillsVisible(true);
+        if (skillsToggleEl) skillsToggleEl.checked = true;
+      }
+
+      var targetId = "sk-" + slugify(skillParam);
+      var target = findNode(targetId) || nodes.find(function (n) {
+        return n.type === "skill" && n.label.toLowerCase() === skillParam.trim().toLowerCase();
+      });
+
+      if (target) {
+        highlightNode(target, { reorder: true });
+      } else {
+        console.warn('[researcher-graph] No skill node found for "' + skillParam + '" (link from ?skill=).');
+      }
+    })();
 
     // ── Tick ───────────────────────────────────────────────────────────────────
     simulation.on("tick", function () {
