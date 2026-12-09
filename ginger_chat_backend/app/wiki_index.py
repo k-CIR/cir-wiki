@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import math
 import re
 from collections import Counter, defaultdict
@@ -11,6 +12,7 @@ from urllib.parse import quote, urlparse
 
 FRONT_MATTER_PATTERN = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 TITLE_PATTERN = re.compile(r"^title:\s*(.+?)\s*$", re.MULTILINE)
+CANONICAL_URL_PATTERN = re.compile(r"^canonical_url:\s*(.+?)\s*$", re.MULTILINE)
 HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 TOKEN_PATTERN = re.compile(r"[0-9A-Za-zÅÄÖåäö][0-9A-Za-zÅÄÖåäö_\-]{1,}")
 
@@ -111,6 +113,29 @@ def _extract_title(text: str, fallback: str) -> str:
             return line[2:].strip()
 
     return fallback.replace("-", " ").replace("_", " ").strip()
+
+
+def _extract_canonical_url(text: str) -> str | None:
+    """Front-matter override so a page can cite as a different URL than its
+    own built path. Used by files like `_ciri_*.md` that are excluded from
+    the build (via `exclude_docs`) but should still cite a real, existing
+    page when CIRI references their content — otherwise the citation link
+    points at a page that was never built and 404s.
+
+    Expected value is a site-relative path, e.g. `/active-projects/`
+    (same shape `_path_to_url` produces), not a full absolute URL.
+    """
+
+    front_matter = _extract_front_matter(text)
+    if not front_matter:
+        return None
+
+    match = CANONICAL_URL_PATTERN.search(front_matter)
+    if not match:
+        return None
+
+    value = match.group(1).strip().strip('"').strip("'")
+    return value or None
 
 
 def _tokenize(value: str) -> list[str]:
@@ -228,6 +253,126 @@ def _split_large_chunk(content: str, heading: str, chunk_size: int, chunk_overla
     return chunks
 
 
+# ── Active Projects CSV → synthetic Markdown ────────────────────────────────
+# researchers.csv / projects.csv (docs/active-projects/) drive the D3 graph
+# on the wiki's Active Projects page but are never read by the indexer above
+# (it only globs *.md). Rather than requiring a hand-maintained Markdown
+# summary that drifts out of sync, these CSVs are parsed directly here and
+# rendered into the same researcher/skill/project prose at index-build time
+# (i.e. every app startup/redeploy), then fed through the normal
+# `_iter_section_chunks` heading-chunker like any other page's content.
+SKILL_COLUMNS = ["skill1", "skill2", "skill3", "skill4", "skill5"]
+RESEARCHER_COLUMNS = ["researcher1", "researcher2", "researcher3", "researcher4", "researcher5"]
+FACILITY_COLUMNS = ["3T", "7T", "MEG", "EEG", "PET-CT"]
+
+
+def _truthy(value: str | None) -> bool:
+    if not value:
+        return False
+    return value.strip().lower() in {"true", "1", "x", "yes", "y"}
+
+
+def _read_csv_rows(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle)]
+
+
+def _render_active_projects_markdown(docs_root: Path) -> str | None:
+    """Regenerates the researcher/skill/project directory straight from the
+    live CSVs so it can never drift out of sync with the Active Projects
+    graph. Returns None if neither CSV is present (e.g. in a docs tree that
+    doesn't have this section), so callers can skip it cleanly.
+    """
+
+    base = docs_root / "active-projects"
+    researcher_rows = _read_csv_rows(base / "researchers.csv")
+    project_rows = _read_csv_rows(base / "projects.csv")
+    if not researcher_rows and not project_rows:
+        return None
+
+    researcher_skills: dict[str, list[str]] = {}
+    researcher_links: dict[str, str] = {}
+    researcher_projects: dict[str, list[str]] = defaultdict(list)
+    skill_researchers: dict[str, list[str]] = defaultdict(list)
+
+    for row in researcher_rows:
+        name = (row.get("name") or "").strip()
+        if not name:
+            continue
+        skills = [value.strip() for value in (row.get(col, "") for col in SKILL_COLUMNS) if value and value.strip()]
+        researcher_skills[name] = skills
+        researcher_links[name] = (row.get("link") or "").strip()
+        for skill in skills:
+            skill_researchers[skill].append(name)
+
+    projects: list[dict[str, object]] = []
+    for row in project_rows:
+        name = (row.get("name") or "").strip()
+        if not name:
+            continue
+        project_researcher_names = [
+            value.strip() for value in (row.get(col, "") for col in RESEARCHER_COLUMNS) if value and value.strip()
+        ]
+        for researcher_name in project_researcher_names:
+            researcher_projects[researcher_name].append(name)
+
+        projects.append(
+            {
+                "name": name,
+                "summary": (row.get("summary") or "").strip(),
+                "status": (row.get("status") or "Active").strip(),
+                "researchers": project_researcher_names,
+                "facilities": [col for col in FACILITY_COLUMNS if _truthy(row.get(col))],
+                "link": (row.get("link") or "").strip(),
+            }
+        )
+
+    lines: list[str] = ["# Researcher and skill directory", ""]
+
+    if researcher_skills:
+        lines.append("## Researchers")
+        lines.append("")
+        for name in sorted(researcher_skills):
+            lines.append(f"### {name}")
+            skills = researcher_skills.get(name) or []
+            lines.append(f"Skills: {', '.join(skills) if skills else 'none listed'}.")
+            assigned_projects = researcher_projects.get(name) or []
+            lines.append(f"Projects: {', '.join(assigned_projects) if assigned_projects else 'none currently listed'}.")
+            link = researcher_links.get(name)
+            if link:
+                lines.append(f"Profile: {link}")
+            lines.append("")
+
+    if skill_researchers:
+        lines.append("## Skills to researchers")
+        lines.append("")
+        for skill in sorted(skill_researchers):
+            names = skill_researchers[skill]
+            lines.append(f"### {skill}")
+            lines.append(f"Researchers with the {skill} skill: {', '.join(names)}.")
+            lines.append("")
+
+    if projects:
+        lines.append("## Projects")
+        lines.append("")
+        for project in projects:
+            lines.append(f"### {project['name']}")
+            lines.append(f"Status: {project['status']}.")
+            if project["summary"]:
+                lines.append(f"Summary: {project['summary']}")
+            researchers_list = project["researchers"]
+            lines.append(f"Researchers: {', '.join(researchers_list) if researchers_list else 'none listed'}.")
+            facilities_list = project["facilities"]
+            lines.append(f"Facilities used: {', '.join(facilities_list) if facilities_list else 'none listed'}.")
+            if project["link"]:
+                lines.append(f"Project page: {project['link']}")
+            lines.append("")
+
+    return "\n".join(lines)
+
+
 @dataclass(slots=True)
 class IndexedChunk:
     title: str
@@ -259,7 +404,11 @@ class WikiIndex:
         for path in sorted(docs_root.rglob("*.md")):
             raw_text = path.read_text(encoding="utf-8")
             title = _extract_title(raw_text, path.stem)
-            url = _path_to_url(path, docs_root, site_base_url)
+            canonical_url = _extract_canonical_url(raw_text)
+            if canonical_url:
+                url = f"{site_base_url}{canonical_url}" if site_base_url else canonical_url
+            else:
+                url = _path_to_url(path, docs_root, site_base_url)
             path_token_set = _path_tokens(path, docs_root)
 
             for section, content in _iter_section_chunks(raw_text, title, chunk_size, chunk_overlap):
@@ -278,6 +427,33 @@ class WikiIndex:
                         token_counts=Counter(tokens),
                         token_set=set(tokens),
                         path_token_set=path_token_set,
+                    )
+                )
+
+        active_projects_markdown = _render_active_projects_markdown(docs_root)
+        if active_projects_markdown:
+            synthetic_title = "Active Projects"
+            synthetic_url = f"{site_base_url}/active-projects/" if site_base_url else "/active-projects/"
+            synthetic_path_tokens = {"active", "projects"}
+
+            for section, content in _iter_section_chunks(
+                active_projects_markdown, synthetic_title, chunk_size, chunk_overlap
+            ):
+                tokens = _filter_index_tokens(_tokenize(f"{synthetic_title} {section or ''} {content}"))
+                if not tokens and not synthetic_path_tokens:
+                    continue
+
+                snippet = _normalise_whitespace(content)[:280]
+                chunks.append(
+                    IndexedChunk(
+                        title=synthetic_title,
+                        url=synthetic_url,
+                        section=section,
+                        content=content,
+                        snippet=snippet,
+                        token_counts=Counter(tokens),
+                        token_set=set(tokens),
+                        path_token_set=synthetic_path_tokens,
                     )
                 )
 

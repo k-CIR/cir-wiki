@@ -38,15 +38,61 @@ Write `_ciri_*.md` files as plain prose with `#`/`##`/`###` headings —
 retrievable (names, relationships, keywords) together under a heading that
 would plausibly match the kind of question being asked.
 
-**Existing example:** `docs/active-projects/_ciri_researcher_skill_index.md`
-restates the researcher ↔ skill ↔ project relationships from
-`researchers.csv` / `projects.csv` as plain text (grouped by researcher, by
-skill, and by project), so questions like "who knows BIDS?" are answerable.
-It is **hand-written, not auto-generated** — update it whenever
-`researchers.csv` or `projects.csv` change, or answers will drift out of
-date. If this becomes a maintenance burden, consider writing a small
-script to regenerate it from the CSVs (there is currently no build step
-that does this automatically).
+### Citations must point at a real page (`canonical_url`)
+
+Because `exclude_docs` keeps `_ciri_*.md` files out of the build, their
+"natural" URL (computed from the file's own path, e.g.
+`/active-projects/_ciri_researcher_skill_index/`) was never actually
+published and 404s if CIRI cites it. `wiki_index.py` supports an extra,
+non-standard front-matter field — `canonical_url` — to fix this: set it to
+the site-relative path of a real, existing page, and CIRI will cite that
+page instead of the file's own path:
+
+```yaml
+---
+title: Active Projects
+canonical_url: /active-projects/
+---
+```
+
+Also set `title` to match that real page's title, so the citation reads
+naturally to wiki visitors instead of revealing the internal filename.
+`canonical_url` applies to the whole file (front matter is per-file, not
+per-section), so if a `_ciri_*.md` file's content should really cite two
+different real pages depending on section (e.g. a "skills" section vs. a
+"projects" section), split it into two separate `_ciri_*.md` files instead
+of trying to vary the citation mid-file.
+
+The Active Projects researcher/skill/project data (see below) used to need
+exactly this kind of hand-written `_ciri_*.md` file, but it's now generated
+automatically straight from the CSVs instead — see the next section. Use a
+real hand-written `_ciri_*.md` file for anything that *isn't* already
+backed by structured data the backend can parse itself.
+
+## CIRI ingests the Active Projects CSVs directly (no manual summary)
+
+`ginger_chat_backend/app/wiki_index.py` has `_render_active_projects_markdown()`,
+which parses `docs/active-projects/researchers.csv` and `projects.csv`
+directly with Python's stdlib `csv` module and renders the same kind of
+researcher/skill/project prose a hand-written `_ciri_*.md` file would
+("Researchers" / "Skills to researchers" / "Projects" sections), entirely
+in memory. `WikiIndex.build()` feeds that generated text through the exact
+same `_iter_section_chunks` heading-chunker used for real files, tagging
+every resulting chunk with `title="Active Projects"` and
+`url="/active-projects/"` (same `canonical_url` idea as above, just set in
+code instead of front matter, since there's no file to put front matter
+in). This runs fresh on every app startup/redeploy — pulled straight from
+whatever is currently in the CSVs, so **there is nothing to manually keep
+in sync** for this data; don't recreate a hand-written
+`_ciri_researcher_skill_index.md` alongside it, as that would just produce
+duplicate/competing chunks at retrieval time.
+
+If you change the CSV *schema* (column names, add new columns you want
+CIRI to know about, rename `active-projects/`, etc.), update
+`_render_active_projects_markdown()` and its `SKILL_COLUMNS` /
+`RESEARCHER_COLUMNS` / `FACILITY_COLUMNS` constants to match — it does not
+infer structure from the CSV headers, it expects the same fixed columns
+`docs/javascripts/researcher-graph.js` does (see below).
 
 ## Updating the Active Projects graph
 
@@ -115,13 +161,11 @@ automatic `.md`-link rewriting only rewrites hrefs that literally end in
 check `site/` (or a fresh `mkdocs build`) for the actual built path rather
 than assuming.
 
-### Remember to update both representations
+### Remember to update the Skills page too
 
-`researchers.csv` / `projects.csv` drive the interactive graph, but they
-are invisible to CIRI (see above) and to anyone reading Markdown source
-directly. After changing the CSVs, also update:
-
-1. `docs/active-projects/01_skills.md` — add/remove skill cards to match.
-2. `docs/active-projects/_ciri_researcher_skill_index.md` — update the
-   plain-text researcher/skill/project summary so CIRI's answers stay
-   accurate.
+`researchers.csv` / `projects.csv` drive both the interactive graph and
+(via `_render_active_projects_markdown()`, see above) CIRI's answers
+automatically — but `docs/active-projects/01_skills.md` is still a
+hand-written page, since it carries real descriptive prose per skill that
+isn't in the CSV. After adding/removing a skill in `researchers.csv`, add
+or remove its matching `skill-card` entry there too.
