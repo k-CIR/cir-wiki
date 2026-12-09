@@ -546,7 +546,9 @@
       listItemEls = {};
       projectOrder = [];
 
-      var projects = nodes.filter(function (d) { return d.type === "project"; });
+      var projects = nodes
+        .filter(function (d) { return d.type === "project"; })
+        .sort(function (a, b) { return a.label.localeCompare(b.label, undefined, { sensitivity: "base" }); });
 
       projects.forEach(function (p) {
         projectOrder.push(p.id);
