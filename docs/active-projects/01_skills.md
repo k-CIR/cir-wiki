@@ -1,6 +1,6 @@
 # Skills
 
-We specify a list of some specific skills or tools commonly used in imaging research at CIR. The idea is that this list can be used in combination with the [active projects](index.md) to find colleagues using techniques or tools you are interested in. We encourage you to add your own skills or tools to the list, see the [edit](../02_edit_wiki.md) or [contribution](../03_contribute_to_wiki.md) guides for instructions on how.
+We specify a list of some specific skills or tools commonly used in imaging research at CIR. The idea is that this list can be used in combination with the [active projects](index.md) to find colleagues using techniques or tools you are interested in. We encourage you to add your own skills or tools to the list, see the [edit](../02_how_to_edit_wiki.md) or [contribution](../03_contribute_to_wiki.md) guides for instructions on how.
 
 ??? info skill-card "BIDS"
     The Brain Imaging Data Structure (BIDS) is a standard for organizing and describing neuroimaging data. Using BIDS, your data will be more easily shared and reused by other researchers and allow you to use standard analysis pipelines or BIDS apps. See the full specification for BIDS [here](https://bids.neuroimaging.io/index.html){: target="_blank" rel="noopener" }. <a class="skill-graph-button" href="../?skill=BIDS"><span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph</a>

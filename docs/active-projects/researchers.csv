@@ -1,9 +1,10 @@
 name,link,skill1,skill2,skill3,skill4,skill5
 Niklas Edvall, https://ki.se/en/people/niklas-edvall,BIDS,git,,,
 Johan Lundberg, https://ki.se/en/people/johan-lundberg,PI,,,,
-Guusje Haver, https://ki.se/en/people/guusje-haver,PETPrep,MNE,,
+Guusje Haver, https://ki.se/en/people/guusje-haver,PETPrep,MNE,,,
 Evana Lopez, https://ki.se/en/people/evana-lopez,RedCap,Clinical research,,,
 Lucia ter Harkel, https://ki.se/en/people/lucia-ter-harkel,ExploreASL,FDT,,,
 Hampus Yngwe,https://ki.se/en/people/hampus-yngwe,Clinical research,,,,
 Pontus Plavén Sigray,https://ki.se/en/people/pontus-plaven-sigray,Solena,,,,
 Max Andersson,https://ki.se/en/people/max-andersson,Solena,,,,
+Andreas Gerhardsson,https://ki.se/personer/andreas-gerhardsson,MNE,BIDS,git,,
