@@ -3,6 +3,8 @@ This page is under construction.
 
 It is being constructed to provide an overview of ongoing projects at CIR and the researchers involved. It is intended to be a resource for finding colleagues with similar research interests to facilitate collaboration, data sharing, and support in applying analysis methods.
 
+The graph is interactive together with the list of projects below - you can filter by imaging modality or search for a specific researcher or project. You can also click on a node to highlight it and its connections.
+
 ??? note "Add or edit a project"
     If you are familiar with github, you can suggest edits to this page by creating a pull request. The graph is constructed from two csv files in the `docs/active-projects` folder: `projects.csv` and `researchers.csv`. You can edit these files directly to add or update projects and researchers.
     
