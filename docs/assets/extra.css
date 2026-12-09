@@ -81,6 +81,72 @@
     word-break: break-word;
 }
 
+/* "View in graph" button on the Skills page, pinned to the top-right
+   corner of a skill's expanded details content. Usage in markdown:
+   ??? info skill-card "Title"
+       Description text... <a class="skill-graph-button" href="...">
+         <span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph
+       </a>
+   The admonition/details extension reads every space-separated word before
+   the quoted title as a CSS class, so "skill-card" lands on the <details>
+   alongside "info" — scoping the positioning below to just these cards.
+   --skill-button-h is shared by the paragraph's reserved height and the
+   button's own height so the reserved space always matches the button's
+   actual footprint (not just the text line it sits next to). */
+.md-typeset details.skill-card {
+    --skill-button-h: 2rem;
+    margin: 0.4em 0;
+    transition: box-shadow 0.2s ease;
+}
+
+/* Briefly flashed by skills-page.js when arriving via a "view in graph"
+   deep link, so the matched card stands out among the collapsed list. */
+.md-typeset details.skill-card.skill-card--target {
+    box-shadow: 0 0 0 2px var(--md-accent-fg-color);
+}
+
+.md-typeset details.skill-card > p:first-of-type {
+    position: relative;
+    padding-right: 7.5rem;
+    min-height: var(--skill-button-h);
+}
+
+.md-typeset .skill-graph-button {
+    position: absolute;
+    top: 0;
+    right: 0;
+    box-sizing: border-box;
+    height: var(--skill-button-h);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--md-accent-fg-color);
+    background: var(--md-default-bg-color);
+    color: var(--md-accent-fg-color);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.md-typeset .skill-graph-button:hover {
+    background: var(--md-accent-fg-color);
+    color: var(--md-accent-bg-color, #fff);
+}
+
+.md-typeset .skill-graph-button__icon {
+    display: inline-block;
+    width: 0.85em;
+    height: 0.85em;
+    flex-shrink: 0;
+    background-color: currentColor;
+    -webkit-mask: url("icons/network.svg") no-repeat center / contain;
+    mask: url("icons/network.svg") no-repeat center / contain;
+}
+
 /* Float image+caption box to the right with text wrap */
 figure.float-right-box {
     float: right;
@@ -89,4 +155,339 @@ figure.float-right-box {
     border: 1px solid rgb(185, 185, 185);
     padding: 0.5rem;
     max-width: 400px;
+}
+
+/* ── Researcher–Project graph (active-projects/index.md) ─────────────────── */
+.researcher-graph-wrapper {
+    position: relative;
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--md-code-bg-color);
+    margin: 1.5rem 0;
+    user-select: none;
+}
+
+.researcher-graph-controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--md-default-fg-color--lightest);
+    flex-wrap: wrap;
+}
+
+.researcher-graph-filter {
+    flex: 1;
+    min-width: 180px;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--md-default-fg-color--lighter);
+    border-radius: 4px;
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color);
+    font-size: 0.85rem;
+    outline: none;
+    transition: border-color 0.15s;
+}
+
+.researcher-graph-filter:focus {
+    border-color: var(--md-accent-fg-color);
+}
+
+.researcher-graph-legend {
+    display: flex;
+    gap: 1rem;
+    font-size: 0.8rem;
+    color: var(--md-default-fg-color--light);
+    flex-wrap: wrap;
+}
+
+.rg-legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+}
+.rg-legend-dot--researcher { background: #2563eb; }
+.rg-legend-dot--active     { background: #ea580c; }
+.rg-legend-dot--planning   { background: #7c3aed; }
+.rg-legend-dot--completed  { background: #3bb367; }
+.rg-legend-dot--skill      { background: #db2777; }
+
+[data-md-color-scheme="slate"] .rg-legend-dot--researcher { background: #60a5fa; }
+[data-md-color-scheme="slate"] .rg-legend-dot--active     { background: #fb923c; }
+[data-md-color-scheme="slate"] .rg-legend-dot--planning   { background: #a78bfa; }
+[data-md-color-scheme="slate"] .rg-legend-dot--completed  { background: #3bb367; }
+[data-md-color-scheme="slate"] .rg-legend-dot--skill      { background: #f472b6; }
+
+.researcher-graph-skills-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--md-default-fg-color--light);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.researcher-graph-skills-toggle input {
+    cursor: pointer;
+}
+
+.researcher-graph-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--md-default-bg-color);
+    border: 1px solid var(--md-default-fg-color--lighter);
+    border-radius: 6px;
+    padding: 0.45rem 0.7rem;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+    max-width: 230px;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+    z-index: 20;
+    color: var(--md-default-fg-color);
+}
+
+.researcher-graph-tooltip__modalities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.35rem;
+}
+
+#researcher-graph-svg {
+    display: block;
+    width: 100%;
+}
+
+/* Wraps the tooltip + svg so the modality filter can be overlaid on top of
+   the graph (instead of sitting in its own bordered header row). */
+.researcher-graph-stage {
+    position: relative;
+}
+
+.researcher-graph-hint {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.5rem;
+    z-index: 5;
+    font-size: 0.68rem;
+    line-height: 1;
+    color: var(--md-default-fg-color--light);
+    opacity: 0.7;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.researcher-graph-hint strong {
+    font-weight: 700;
+}
+
+.researcher-graph-modalities {
+    position: absolute;
+    top: 0.65rem;
+    left: 0.65rem;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    max-width: calc(100% - 1.3rem);
+    padding: 0.35rem 0.6rem;
+    border-radius: 999px;
+    background: var(--md-default-bg-color);
+    border: 1px solid var(--md-default-fg-color--lightest);
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.15);
+}
+
+.researcher-graph-modalities__label {
+    font-size: 0.8rem;
+    color: var(--md-default-fg-color--light);
+    margin-right: 0.15rem;
+}
+
+.rg-modality-chip {
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 0.2rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--md-default-fg-color--lighter);
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.rg-modality-chip:hover {
+    border-color: var(--md-accent-fg-color);
+}
+
+.rg-modality-chip.is-active {
+    background: var(--md-accent-fg-color);
+    border-color: var(--md-accent-fg-color);
+    color: var(--md-accent-bg-color, #fff);
+}
+
+/* ── Project list (active-projects/index.md) ──────────────────────────────── */
+.project-list-section {
+    margin-top: 1.5rem;
+}
+
+.project-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.project-list-item {
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 8px;
+    background: var(--md-code-bg-color);
+    overflow: hidden;
+    transition: box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.project-list-item.rg-dim {
+    opacity: 0.4;
+}
+
+.project-list-item.is-expanded {
+    box-shadow: 0 0 0 1px var(--md-accent-fg-color);
+}
+
+.project-list-item__header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    margin: 0;
+    padding: 0.7rem 1rem;
+    background: none;
+    border: none;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    color: var(--md-default-fg-color);
+}
+
+.project-list-item__link {
+    font-weight: normal;
+    color: var(--md-accent-fg-color);
+    text-decoration: none;
+}
+
+.project-list-item__link:hover {
+    text-decoration: underline;
+}
+
+.project-list-item__title {
+    flex: 1;
+    font-weight: 600;
+}
+
+.project-list-item__modalities {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.project-list-item__modality {
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: var(--md-default-fg-color--lightest);
+    color: var(--md-default-fg-color--light);
+    white-space: nowrap;
+}
+
+.project-list-item__badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    color: #fff;
+    white-space: nowrap;
+}
+
+.project-list-item__badge--active { background: #ea580c; }
+.project-list-item__badge--planning { background: #7c3aed; }
+.project-list-item__badge--completed { background: #3bb367; }
+
+[data-md-color-scheme="slate"] .project-list-item__badge--active { background: #fb923c; }
+[data-md-color-scheme="slate"] .project-list-item__badge--planning { background: #a78bfa; }
+[data-md-color-scheme="slate"] .project-list-item__badge--completed { background: #3bb367; }
+
+.project-list-item__chevron {
+    display: inline-block;
+    transition: transform 0.15s ease;
+    color: var(--md-default-fg-color--light);
+}
+
+.project-list-item.is-expanded .project-list-item__chevron {
+    transform: rotate(90deg);
+}
+
+.project-list-item__body {
+    display: none;
+    padding: 0 1rem 1rem;
+    border-top: 1px solid var(--md-default-fg-color--lightest);
+    padding-top: 0.75rem;
+}
+
+.project-list-item.is-expanded .project-list-item__body {
+    display: block;
+}
+
+.project-list-item__description {
+    margin: 0 0 0.6rem;
+    color: var(--md-default-fg-color--light);
+}
+
+.project-list-item__contributors-label {
+    margin: 0 0 0.35rem;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+/* .md-typeset prefix raises specificity above Material's own
+   ".md-typeset ul{margin-top:1em;margin-bottom:1em}" reset, which would
+   otherwise win and reintroduce a large gap under the "Researchers:"
+   label. */
+.md-typeset .project-list-item__contributors {
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 0.85rem;
+}
+
+.project-list-item__researcher-skills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    vertical-align: middle;
+    margin-left: 0.2rem;
+}
+
+.project-list-item__researcher-skill {
+    box-sizing: border-box;
+    font-size: 0.68rem;
+    font-weight: 500;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: var(--md-default-fg-color--lightest);
+    color: var(--md-default-fg-color--light);
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+}
+
+.project-list-item__researcher-skill:hover {
+    border-color: var(--md-accent-fg-color);
 }
