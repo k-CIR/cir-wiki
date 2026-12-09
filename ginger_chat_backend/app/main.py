@@ -33,11 +33,22 @@ _FEEDBACK_LOG = _FEEDBACK_DIR / "feedback.jsonl"
 
 
 def _anchor_text(item: SourceItem) -> str:
-    """Return short anchor text for an inline Markdown link."""
+    """Return short anchor text for an inline Markdown link.
+
+    Only the section breadcrumb's segments below the top-level heading are
+    shown (e.g. "Projects > CAPSI" rather than "Page Title > Projects >
+    CAPSI"): the outermost segment is normally just the page's own title,
+    already implied by the citation itself, and for synthetic content (see
+    wiki_index.py's _render_active_projects_markdown) it's an internal
+    document heading that was never meant to be user-facing.
+    """
 
     section = " ".join((item.section or "").split())
     if section:
-        return section
+        segments = [part.strip() for part in section.split(" > ") if part.strip()]
+        visible_segments = segments[1:] if len(segments) > 1 else segments
+        if visible_segments:
+            return " > ".join(visible_segments)
 
     anchor = " ".join(item.title.split()[:4])
     return anchor if anchor else "source"
