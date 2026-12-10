@@ -165,6 +165,26 @@ back to zero subtrees, if discovery fails for any reason) — check the app
 logs there first if subtree-scoped retrieval seems off after a docs/
 reorganization.
 
+## Switching the chat/planning model
+
+`GINGER_CHAT_AZURE_DEPLOYMENT` (answer generation, `llm.py`) and
+`GINGER_CHAT_PLANNING_MODEL` (query planner, `query_planner.py`) are Azure
+App Service application settings, not anything in this repo — set them in
+the Portal under the `cir-ginger-backend` app's Configuration. The
+hardcoded fallback defaults in `config.py` should still be kept in sync
+with whatever model is actually in use, since those are what a fresh
+deploy or local run falls back to if the app settings aren't set.
+
+**Reasoning models reject non-default sampling parameters.** Both chat
+completion calls used to always send `temperature`/`top_p` explicitly
+(0.0–0.2 and 1.0). Switching to a reasoning-style model (e.g. `gpt-6-luna`)
+surfaced `400 Unsupported value: 'temperature' does not support 0.2 with
+this model. Only the default (1) value is supported.` — so both calls now
+omit `temperature`/`top_p` entirely rather than pinning them. If a future
+model swap reintroduces this error (or a similar one for another
+parameter), the fix is the same: stop passing that parameter rather than
+trying to find a value the new model accepts.
+
 ## Updating the Active Projects graph
 
 The graph on `docs/active-projects/index.md` is rendered client-side by
