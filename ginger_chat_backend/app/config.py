@@ -71,9 +71,9 @@ def get_settings() -> Settings:
             default="https://cir-openai.services.ai.azure.com/openai/v1",
         ),
         azure_api_version=_env("GINGER_CHAT_AZURE_API_VERSION", default="2024-12-01-preview"),
-        azure_deployment=_env("GINGER_CHAT_AZURE_DEPLOYMENT", default="gpt-4.1-mini"),
+        azure_deployment=_env("GINGER_CHAT_AZURE_DEPLOYMENT", default="gpt-6-luna"),
         # Future candidate: Codestral-2501 for lower latency on the planning step.
-        planning_model=_env("GINGER_CHAT_PLANNING_MODEL", default="gpt-4.1-nano"),
+        planning_model=_env("GINGER_CHAT_PLANNING_MODEL", default="gpt-6-luna"),
         allowed_origins=_parse_allowed_origins(_env("GINGER_CHAT_ALLOWED_ORIGINS")),
         docs_root=docs_root,
         retrieval_top_k=max(1, int(_env("GINGER_CHAT_RETRIEVAL_TOP_K", default="6"))),

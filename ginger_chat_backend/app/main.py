@@ -54,23 +54,17 @@ def _anchor_text(item: SourceItem) -> str:
     return anchor if anchor else "source"
 
 
-def _clarification_option_url(option: str) -> str | None:
-    normalized = re.sub(r"[^a-z0-9]+", " ", option.casefold()).strip()
-    known_routes = {
-        "natmeg": "/natmeg/",
-        "natmeg equipment": "/natmeg/equipment/",
-        "natmeg analysis": "/natmeg/MEEG-analysis/",
-        "natmeg meeg analysis": "/natmeg/MEEG-analysis/",
-        "natmeg preprocessing": "/natmeg/preprocessing/",
-        "natmeg acquisition": "/natmeg/data-acquisition/",
-        "opm acquisition": "/natmeg/opm-acquisition/",
-        "squid acquisition": "/natmeg/squid-acquisition/",
-        "spice": "/SPICE/",
-        "bmic": "/bmic/",
-        "mrc": "/mrc/",
-        "server": "/server/",
-    }
-    return known_routes.get(normalized)
+def _subtree_url(subtree: str, site_base_url: str) -> str:
+    """Builds a real page URL directly from a subtree path (e.g.
+    "natmeg/equipment" -> ".../natmeg/equipment/"), the same way
+    wiki_index.py's `_path_to_url` shapes URLs for real pages. There is
+    deliberately no separate hand-maintained path->URL table here: one used
+    to exist (differently normalised, missing `site_base_url`, and easily
+    out of sync with the planner's discovered subtrees) and was a source of
+    clarification links 404ing.
+    """
+
+    return f"{site_base_url}/{subtree.strip('/')}/"
 
 
 def _cited_sources(results: list[SearchResult], answer: str, cited_indices: list[int]) -> tuple[str, list[SourceItem]]:
@@ -114,11 +108,21 @@ def _cited_sources(results: list[SearchResult], answer: str, cited_indices: list
     return normalized_answer, sources
 
 
-def _clarification_answer(options: list[str]) -> str:
+def _clarification_answer(subtree_paths: list[str], subtree_labels: dict[str, str], site_base_url: str) -> str:
+    """`subtree_paths` are validated subtree paths (query_planner.py filters
+    clarification_options against the planner's own known_subtree_set), so
+    every entry here is guaranteed to have a real, buildable URL — nothing
+    freeform from the LLM reaches this function. `subtree_labels` is the
+    issuing QueryPlanner's `known_subtree_labels` (per-instance, since
+    subtrees are discovered from docs/ at startup rather than hard-coded —
+    see QueryPlanner.__init__).
+    """
+
     lines = ["The CIR wiki has several relevant categories. Choose one of these to narrow the answer:", ""]
-    for option in options:
-        url = _clarification_option_url(option)
-        lines.append(f"- [{option}]({url})" if url else f"- {option}")
+    for subtree in subtree_paths:
+        label = subtree_labels.get(subtree, subtree)
+        url = _subtree_url(subtree, site_base_url)
+        lines.append(f"- [{label}]({url})")
     return "\n".join(lines)
 
 
@@ -190,7 +194,9 @@ async def chat(request: ChatRequest) -> ChatResponse:
 
     if plan and plan.intent == "clarify" and plan.clarification_options:
         return ChatResponse(
-            answer=_clarification_answer(plan.clarification_options),
+            answer=_clarification_answer(
+                plan.clarification_options, query_planner.known_subtree_labels, current_settings.site_base_url
+            ),
             sources=[],
             grounded=True,
             plan=_plan_to_model(plan),
