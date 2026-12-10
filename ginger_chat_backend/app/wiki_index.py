@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import logging
 import math
 import re
 from collections import Counter, defaultdict
@@ -8,6 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import quote, urlparse
+
+
+logger = logging.getLogger(__name__)
 
 
 FRONT_MATTER_PATTERN = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
@@ -136,6 +140,102 @@ def _extract_canonical_url(text: str) -> str | None:
 
     value = match.group(1).strip().strip('"').strip("'")
     return value or None
+
+
+def _first_paragraph(text: str, max_chars: int = 220) -> str:
+    """Returns the first non-empty, non-heading paragraph of Markdown text
+    (front matter and leading headings skipped), normalised to one line and
+    truncated to `max_chars`. Used by `discover_subtrees` to auto-generate a
+    subtree description straight from a section's own index.md, instead of
+    requiring a hand-written description for every subtree.
+    """
+
+    lines = _strip_front_matter(text).splitlines()
+    paragraph_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            if paragraph_lines:
+                break
+            continue
+        if HEADING_PATTERN.match(line):
+            continue
+        paragraph_lines.append(stripped)
+
+    paragraph = _normalise_whitespace(" ".join(paragraph_lines))
+    if not paragraph:
+        return ""
+    if len(paragraph) > max_chars:
+        cut = paragraph.rfind(" ", 0, max_chars)
+        paragraph = paragraph[: cut if cut > 0 else max_chars].rstrip() + "…"
+    return paragraph
+
+
+def discover_subtrees(docs_root: Path) -> list[tuple[str, str, str]]:
+    """Auto-discovers (path, label, description) subtree entries straight
+    from the docs/ directory structure, instead of relying on a fully
+    hand-maintained list — so new, renamed, or removed sections are picked
+    up automatically on the next app restart/redeploy, with no separate
+    list to keep in sync (see AGENTS.md at the repo root).
+
+    Every directory under `docs_root` that directly contains at least one
+    Markdown file becomes one entry:
+      - path: the directory's path relative to docs_root (POSIX-style),
+        matching the shape `_path_to_url`/`subtree_filter` expect.
+      - label/description: taken from that directory's own `index.md`
+        (title + first paragraph) when present, else a generic fallback
+        built from the directory name and the titles of the Markdown files
+        directly inside it.
+
+    Any directory (or ancestor directory) whose name starts with "_" or "."
+    is skipped — this matches the repo's existing convention for
+    internal/legacy/deprecated content (`_ciri_*`, `_legacy`, `_dep_*`).
+
+    Callers (query_planner.py) may still overlay a small, optional
+    hand-written description for a specific path when auto-generated text
+    isn't enough to disambiguate an overlapping topic (e.g. two sections
+    both mentioning "BIDS") — that is a targeted exception, not something
+    this function needs to know about.
+
+    Returns an empty list on any unexpected error, so a single malformed
+    file can't prevent the app from starting; the planner then simply runs
+    without subtree scoping.
+    """
+
+    subtrees: list[tuple[str, str, str]] = []
+    try:
+        for directory in sorted(p for p in docs_root.rglob("*") if p.is_dir()):
+            relative = directory.relative_to(docs_root)
+            if any(part.startswith("_") or part.startswith(".") for part in relative.parts):
+                continue
+
+            md_files = sorted(
+                f for f in directory.glob("*.md")
+                if not f.name.startswith("_") and not f.name.startswith(".")
+            )
+            if not md_files:
+                continue
+
+            path = relative.as_posix()
+            index_file = directory / "index.md"
+
+            if index_file in md_files:
+                text = index_file.read_text(encoding="utf-8")
+                label = _extract_title(text, directory.name)
+                description = _first_paragraph(text) or f"Pages under {path}."
+            else:
+                label = directory.name.replace("-", " ").replace("_", " ").strip().title() or path
+                sibling_titles = [
+                    _extract_title(f.read_text(encoding="utf-8"), f.stem) for f in md_files[:5]
+                ]
+                description = f"Pages under {path}: {', '.join(sibling_titles)}."
+
+            subtrees.append((path, label, description))
+    except Exception:  # noqa: BLE001
+        logger.exception("Subtree auto-discovery failed; continuing without discovered subtrees")
+        return []
+
+    return subtrees
 
 
 def _tokenize(value: str) -> list[str]:
@@ -350,8 +450,23 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
         lines.append("")
         for skill in sorted(skill_researchers):
             names = skill_researchers[skill]
+            joined_names = ", ".join(names)
             lines.append(f"### {skill}")
-            lines.append(f"Researchers with the {skill} skill: {', '.join(names)}.")
+            # Several equivalent phrasings of the same fact, on purpose: the
+            # retriever below is a plain keyword/TF-IDF search with no
+            # synonym handling, so a question like "who knows BIDS?" only
+            # matches this chunk if the word "knows" (or "has"/"skilled")
+            # literally appears somewhere in it, not just "researchers with
+            # the ... skill". Repeating the names also raises their term
+            # frequency, helping this chunk compete against unrelated pages
+            # that happen to mention the same skill/tool name often (e.g. a
+            # page documenting the BIDS data format itself).
+            lines.append(
+                f"Researchers who know {skill}, have the {skill} skill, or are skilled in {skill}: "
+                f"{joined_names}."
+            )
+            for name in names:
+                lines.append(f"{name} knows {skill} and has experience with {skill}.")
             lines.append("")
 
     if projects:

@@ -94,6 +94,77 @@ CIRI to know about, rename `active-projects/`, etc.), update
 infer structure from the CSV headers, it expects the same fixed columns
 `docs/javascripts/researcher-graph.js` does (see below).
 
+### CIRI retrieval reliability: query-planner subtree routing and phrasing
+
+CIRI's retrieval is a plain keyword/TF-IDF search (`wiki_index.py`) with no
+synonym handling, gated by an LLM `QueryPlanner` (`query_planner.py`) that
+first classifies intent and optionally scopes retrieval to one subtree
+(roughly, one top-level section of the docs tree).
+
+**Subtrees are auto-discovered, not hand-maintained.** `QueryPlanner.__init__`
+calls `discover_subtrees(docs_root)` (in `wiki_index.py`) at app startup —
+the same moment `WikiIndex.build()` reads the docs tree — which walks every
+directory under `docs/`, and turns each one that directly contains at
+least one Markdown file into a `(path, label, description)` entry. `label`
+and `description` are pulled from that directory's own `index.md` (title +
+first paragraph) when present, or a generic fallback built from the
+directory name and its files' titles otherwise. Directories (or ancestors)
+starting with `_` or `.` are skipped, matching the existing
+`_ciri_*`/`_legacy`/`_dep_*` convention. **This means adding, renaming, or
+removing a wiki section never requires touching `query_planner.py` — the
+site map the planner sees is always in sync with the actual docs tree.**
+
+This replaced an earlier fully hand-written `KNOWN_SUBTREES` list, which
+had drifted stale (a `natmeg/bids` entry that didn't match any real page —
+the real page is `natmeg/software/bids.md` — and a missing
+`natmeg/data-acquisition` entry that auto-discovery now correctly picks
+up) and was the direct cause of unreliable answers to "who knows BIDS?".
+Two things that fix addressed, worth remembering since they can resurface
+in a different shape:
+
+1. **Ambiguous/overlapping topics still need a human-written hint.**
+   Auto-generated descriptions come from a section's *own* content, so
+   they can't know that a *different, unrelated* section uses the same
+   term differently — e.g. several NatMEG/MRC/SPICE pages discuss "BIDS"
+   as a data format, which is a different question from "who has BIDS as
+   a personal skill" (`active-projects`). For exactly this situation,
+   `query_planner.py` has a small, optional `SUBTREE_DESCRIPTION_OVERRIDES`
+   dict keyed by subtree path — a value there replaces the auto-generated
+   description for that one path. Keep this dict tiny and only add to it
+   when two real sections genuinely share ambiguous terminology; don't use
+   it as a general-purpose description editor (that defeats the point of
+   auto-discovery).
+2. **Literal keyword dependence.** Since there's no synonym expansion,
+   `_render_active_projects_markdown()` deliberately restates each skill's
+   researcher list using several literal phrasings ("who know X", "have the
+   X skill", "skilled in X", "knows X", "has experience with X") rather
+   than one fixed sentence — a query only matches a chunk if its words
+   literally appear there. If CIRI still misses an obvious phrasing,
+   check first whether the actual query words appear anywhere in the
+   relevant chunk's generated text before assuming it's a planner issue.
+
+A third, related failure mode: when the planner picks `intent: "clarify"`,
+`clarification_options` used to be freeform LLM-generated "human-readable
+labels" matched against a *separate*, hand-maintained `known_routes` dict
+in `main.py` (`_clarification_option_url`) — two independently-drifting
+path tables for the same data, and that dict's URLs were also missing the
+`site_base_url` prefix entirely, so even a successful match 404'd in
+production. Fixed by making the discovered subtree table the single
+source of truth: the planner is instructed to return
+`clarification_options` as the *paths themselves* (not invented text),
+`query_planner.py` validates them against `self.known_subtree_set` (same
+validation `subtree` already got), and `main.py` derives both the display
+label and the URL (correctly prefixed with `site_base_url`) from the
+issuing `QueryPlanner` instance's `known_subtree_labels` plus the path
+directly — no separate table to keep in sync. If clarification links ever
+404 or show raw paths again, this is the first place to check.
+
+**Debugging tip:** `QueryPlanner.__init__` logs `"Query planner discovered
+N subtrees from docs/"` at startup (and logs a full exception, falling
+back to zero subtrees, if discovery fails for any reason) — check the app
+logs there first if subtree-scoped retrieval seems off after a docs/
+reorganization.
+
 ## Updating the Active Projects graph
 
 The graph on `docs/active-projects/index.md` is rendered client-side by
