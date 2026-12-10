@@ -157,8 +157,11 @@ class QueryPlanner:
                 model=self._settings.planning_model,
                 messages=messages,
                 max_completion_tokens=500,
-                temperature=0.0,
-                top_p=1.0,
+                # gpt-6-luna is a reasoning model and rejects any non-default
+                # temperature/top_p (only the default value of 1 is
+                # accepted) — omit both rather than pin them to values this
+                # model refuses. Determinism for this JSON-output step now
+                # relies on response_format + the prompt alone.
                 response_format={"type": "json_object"},
             )
             content = (response.choices[0].message.content or "").strip()

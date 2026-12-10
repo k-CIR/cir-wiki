@@ -114,8 +114,9 @@ class AzureWikiChatClient:
             model=self._settings.azure_deployment,
             messages=messages,
             max_completion_tokens=2000 if intent == "inventory" else 1200,
-            temperature=0.2,
-            top_p=1.0,
+            # gpt-6-luna is a reasoning model and rejects any non-default
+            # temperature/top_p (only the default value of 1 is accepted) —
+            # omit both rather than pin them to values this model refuses.
             response_format={"type": "text"},
         )
         answer = (response.choices[0].message.content or "").strip()
