@@ -66,7 +66,7 @@ One fenced markdown code block per suggestion, using the same structure as Code 
 Relevant prompt locations you may reference:
 - Chat system prompt: app/llm.py:13 (BASE_SYSTEM_PROMPT)
 - Intent-specific instructions: app/llm.py:28 (INTENT_PROMPTS)
-- Query planner prompt: app/query_planner.py:43 (PLANNER_SYSTEM_PROMPT)
+- Query planner prompt: app/query_planner.py:40 (PLANNER_SYSTEM_PROMPT_TEMPLATE)
 If no prompt improvements are identified, write `None identified.`
 
 Do not add sections other than these four. Be specific and concise."""
