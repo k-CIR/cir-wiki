@@ -714,16 +714,16 @@
 
       var linkHtml = p.link
         ? '<p class="project-list-item__contributors-label">' +
-            '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '">Link to project page</a>' +
+            '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '" target="_blank" rel="noopener noreferrer">Link to project page</a>' +
           "</p>"
         : "";
 
       projectPopupEl.innerHTML =
         '<div class="graph-project-popup__header">' +
           '<span class="project-list-item__title">' + escapeHtml(p.label) + "</span>" +
+          '<span class="project-list-item__modalities">' + modalitiesHtml + "</span>" +
           '<span class="project-list-item__badge ' + statusClass + '">' + escapeHtml(p.status) + "</span>" +
         "</div>" +
-        '<div class="project-list-item__modalities">' + modalitiesHtml + "</div>" +
         '<p class="project-list-item__description">' + linkifyText(p.description) + "</p>" +
         linkHtml +
         '<p class="project-list-item__contributors-label">Researchers:</p>' +
@@ -889,7 +889,7 @@
 
         var linkHtml = p.link
           ? '<p class="project-list-item__contributors-label">' +
-              '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '">Link to project page</a>' +
+              '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '" target="_blank" rel="noopener noreferrer">Link to project page</a>' +
             "</p>"
           : "";
 
@@ -988,15 +988,17 @@
 
     // ── Modality filter ─────────────────────────────────────────────────────────
     // Highlights projects (and their connected researchers) whose `modalities`
-    // array matches any of the currently active chips, both in the graph and
-    // in the list below it. Matching is OR across selected chips.
+    // array contains every one of the currently active chips, both in the
+    // graph and in the list below it. Matching is AND across selected chips
+    // (a project must use ALL selected modalities, not just any one of them).
     function applyModalityFilter() {
+      var activeModalityList = Array.from(activeModalities);
       var matchedProjectIds = new Set(
         nodes
           .filter(function (n) {
             return n.type === "project" &&
               Array.isArray(n.modalities) &&
-              n.modalities.some(function (m) { return activeModalities.has(m); });
+              activeModalityList.every(function (m) { return n.modalities.includes(m); });
           })
           .map(function (n) { return n.id; })
       );
