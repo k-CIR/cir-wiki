@@ -214,6 +214,6 @@ nav:
       - Halfpipe: SPICE/singularity_containers/03_halfpipe.md
       - MRIQC: SPICE/singularity_containers/04_mriqc.md
       - FreeSurfer and MNE-Python: SPICE/singularity_containers/05_freesurfer_mne.md
-  - Active projects:
+  - Projects:
     - active-projects/index.md
     - Skills: active-projects/01_skills.md

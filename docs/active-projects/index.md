@@ -39,7 +39,7 @@ The graph is interactive together with the list of projects below - you can filt
       Show skills
     </label>
   </div>
-  <div class="researcher-graph-stage">
+  <div class="researcher-graph-stage" id="researcher-graph-stage">
     <div id="modality-filter" class="researcher-graph-modalities">
       <span class="researcher-graph-modalities__label">Modality:</span>
       <button type="button" class="rg-modality-chip" data-modality="EEG">EEG</button>
@@ -51,6 +51,10 @@ The graph is interactive together with the list of projects below - you can filt
     <div id="researcher-graph-tooltip" class="researcher-graph-tooltip"></div>
     <svg id="researcher-graph-svg" height="672"></svg>
     <div class="researcher-graph-hint"><strong>Drag</strong> to navigate, <strong>Scroll</strong> to zoom, <strong>Click</strong> to highlight</div>
+    <button type="button" id="graph-fullscreen-toggle" class="researcher-graph-fullscreen-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+      <span class="researcher-graph-fullscreen-btn__icon" aria-hidden="true">⛶</span>
+    </button>
+    <div id="graph-project-popup" class="graph-project-popup"></div>
   </div>
 </div>
 

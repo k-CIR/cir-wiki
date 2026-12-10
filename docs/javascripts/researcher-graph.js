@@ -37,6 +37,57 @@
     var width = (wrapper ? wrapper.clientWidth : 800) || 800;
     var height = 672; // 560 + 20%
 
+    // Populated by render() once the graph data has loaded, so the project
+    // popup (see render()) can react to fullscreen changes that happen
+    // before that — this object is the only thing shared between the two,
+    // since render() is a sibling function and can't close over locals
+    // declared here directly.
+    var fullscreenHooks = { onChange: function () {} };
+
+    // ── Fullscreen toggle ─────────────────────────────────────────────────────
+    // Just hands the existing graph stage element to the Fullscreen API and
+    // lets CSS (:fullscreen rules) stretch it + the SVG to fill the screen.
+    // The SVG's viewBox then scales its existing content to fit the larger
+    // rendered size on its own, so none of the D3 simulation/zoom state set
+    // up below needs to know fullscreen exists at all.
+    (function setupFullscreenToggle() {
+      var stageEl = document.getElementById("researcher-graph-stage");
+      var fullscreenBtn = document.getElementById("graph-fullscreen-toggle");
+      if (!stageEl || !fullscreenBtn) return;
+
+      var requestFs = stageEl.requestFullscreen || stageEl.webkitRequestFullscreen;
+      var exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+
+      function currentFullscreenElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement;
+      }
+
+      function updateButtonLabel() {
+        var isFullscreen = currentFullscreenElement() === stageEl;
+        var label = isFullscreen ? "Exit fullscreen" : "Toggle fullscreen";
+        fullscreenBtn.title = label;
+        fullscreenBtn.setAttribute("aria-label", label);
+      }
+
+      fullscreenBtn.onclick = function () {
+        if (currentFullscreenElement() === stageEl) {
+          if (exitFs) exitFs.call(document);
+        } else if (requestFs) {
+          requestFs.call(stageEl);
+        }
+      };
+
+      // Use .onfullscreenchange (property) to avoid stacking listeners on
+      // instant-navigation re-entry, same reasoning as .oninput/.onchange
+      // elsewhere in this file.
+      document.onfullscreenchange = function () {
+        updateButtonLabel();
+        fullscreenHooks.onChange();
+      };
+      document.onwebkitfullscreenchange = document.onfullscreenchange;
+      updateButtonLabel();
+    })();
+
     Promise.all([
       fetch("./researchers.csv").then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status + " loading researchers.csv");
@@ -51,7 +102,7 @@
         var researcherRows = csvToObjects(results[0]);
         var projectRows = csvToObjects(results[1]);
         var data = buildGraphData(researcherRows, projectRows);
-        render(data, width, height);
+        render(data, width, height, fullscreenHooks);
       })
       .catch(function (err) {
         console.error("[researcher-graph] Failed to load researchers.csv / projects.csv:", err);
@@ -223,7 +274,7 @@
     return { nodes: nodes, links: links, skillNodes: skillNodes, skillLinks: skillLinks };
   }
 
-  function render(rawData, width, height) {
+  function render(rawData, width, height, fullscreenHooks) {
     // Deep-copy so D3 can mutate freely across re-renders
     var nodes = rawData.nodes.map(function (d) { return Object.assign({}, d); });
     var links = rawData.links.map(function (d) { return Object.assign({}, d); });
@@ -600,7 +651,105 @@
       collapseAllListItems();
       clearListDim();
       setListOrder(null);
+      hideProjectPopup();
     }
+
+    // ── Fullscreen project popup ─────────────────────────────────────────────
+    // While fullscreen, the project list below the graph is hidden (fullscreen
+    // only shows the stage element and its descendants), so selecting a
+    // project has nowhere to show its card. This renders the same kind of
+    // card content directly inside the stage, pinned to the bottom-left.
+    var projectPopupEl = document.getElementById("graph-project-popup");
+
+    function hideProjectPopup() {
+      if (!projectPopupEl) return;
+      projectPopupEl.classList.remove("is-visible");
+      projectPopupEl.innerHTML = "";
+    }
+
+    function showProjectPopup(p) {
+      if (!projectPopupEl) return;
+
+      var contributors = links
+        .filter(function (l) {
+          var s = l.source.id !== undefined ? l.source.id : l.source;
+          var t = l.target.id !== undefined ? l.target.id : l.target;
+          return s === p.id || t === p.id;
+        })
+        .map(function (l) {
+          var s = l.source.id !== undefined ? l.source.id : l.source;
+          var t = l.target.id !== undefined ? l.target.id : l.target;
+          var researcherId = s === p.id ? t : s;
+          return nodes.find(function (n) { return n.id === researcherId; });
+        })
+        .filter(Boolean);
+
+      var contributorsHtml = contributors
+        .map(function (r) {
+          var nameHtml = r.link
+            ? '<a href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(r.label) + "</a>"
+            : escapeHtml(r.label);
+          var skillChips = (Array.isArray(r.skills) ? r.skills : [])
+            .map(function (s) {
+              return '<a class="project-list-item__researcher-skill" href="01_skills/#' +
+                encodeURIComponent(s) + '">' + escapeHtml(s) + "</a>";
+            })
+            .join("");
+          var skillsHtml = skillChips
+            ? ' <span class="project-list-item__researcher-skills">' + skillChips + "</span>"
+            : "";
+          return "<li>" + nameHtml + skillsHtml + "</li>";
+        })
+        .join("");
+
+      var statusClass = p.status === "Planning"
+        ? "project-list-item__badge--planning"
+        : p.status === "Completed"
+        ? "project-list-item__badge--completed"
+        : "project-list-item__badge--active";
+
+      var modalitiesHtml = (Array.isArray(p.modalities) ? p.modalities : [])
+        .map(function (m) { return '<span class="project-list-item__modality">' + escapeHtml(m) + "</span>"; })
+        .join("");
+
+      var linkHtml = p.link
+        ? '<p class="project-list-item__contributors-label">' +
+            '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '">Link to project page</a>' +
+          "</p>"
+        : "";
+
+      projectPopupEl.innerHTML =
+        '<div class="graph-project-popup__header">' +
+          '<span class="project-list-item__title">' + escapeHtml(p.label) + "</span>" +
+          '<span class="project-list-item__badge ' + statusClass + '">' + escapeHtml(p.status) + "</span>" +
+        "</div>" +
+        '<div class="project-list-item__modalities">' + modalitiesHtml + "</div>" +
+        '<p class="project-list-item__description">' + linkifyText(p.description) + "</p>" +
+        linkHtml +
+        '<p class="project-list-item__contributors-label">Researchers:</p>' +
+        '<ul class="project-list-item__contributors">' + contributorsHtml + "</ul>";
+
+      projectPopupEl.classList.add("is-visible");
+    }
+
+    // Called on every fullscreen change (via fullscreenHooks, wired up in
+    // init() — see there for why the indirection exists) and after every
+    // selection change, so entering/exiting fullscreen with a project
+    // already selected shows/hides the popup immediately either way.
+    function updateProjectPopupForFullscreen() {
+      var stageEl = document.getElementById("researcher-graph-stage");
+      var isFullscreen = stageEl && (document.fullscreenElement || document.webkitFullscreenElement) === stageEl;
+      if (!isFullscreen) { hideProjectPopup(); return; }
+
+      var selected = selectedId ? findNode(selectedId) : null;
+      if (selected && selected.type === "project") {
+        showProjectPopup(selected);
+      } else {
+        hideProjectPopup();
+      }
+    }
+
+    if (fullscreenHooks) fullscreenHooks.onChange = updateProjectPopupForFullscreen;
 
     // `opts.reorder`: when true (graph node clicks) and `d` is a project, the
     // matching list item is moved to the top so it's visible without scrolling.
@@ -650,6 +799,8 @@
           setListOrder(d.id);
         }
       }
+
+      updateProjectPopupForFullscreen();
     }
 
     svg.on("click", resetHighlight);
