@@ -314,17 +314,140 @@
     // their edges cross it messily; pinning them to an outer ring turns
     // that into a cleaner "halo" with far fewer crossings, since skill
     // edges then mostly radiate outward instead of cutting back inward.
-    var skillRingRadius = Math.max(220, Math.min(width, height) * 0.42);
+    //
+    // All the magic numbers below are collected in `tuning` and exposed as
+    // live sliders (see "Graph tuning controls", bindTuningControls()) so a
+    // good default layout can be found by experimentation rather than
+    // guesswork. Once satisfied, bake the slider values in here as the new
+    // defaults and the tuning panel can stay untouched (or be removed).
+    var tuning = {
+      charge: -380,
+      linkDistance: 100,
+      skillLinkDistance: 120,
+      collideRadius: 50,
+      centerStrength: 0.05,
+      skillRingRadius: Math.max(220, Math.min(width, height) * 0.42),
+      skillRingStrength: 0.5
+    };
+
+    // ── Initial node positions ───────────────────────────────────────────────
+    // Without this, d3.forceSimulation() assigns every node without an x/y
+    // a position on a tight spiral based purely on its index in the `nodes`
+    // array (the "phyllotaxis" pattern d3-force uses internally) — i.e.
+    // researcher/project order from the CSVs, not graph structure. That's a
+    // fairly arbitrary starting scaffold for the force layout to untangle
+    // from, and it's a common source of avoidable initial edge crossings.
+    //
+    // Any node here can have its starting `x`/`y` set explicitly before the
+    // simulation is created (as below) — d3 only auto-places nodes that
+    // don't already have one. Projects act as the graph's "hub" nodes, so
+    // giving them an orderly ring to start from (instead of the spiral)
+    // gives researchers a much less chaotic scaffold to settle into between
+    // the projects they connect to. Projects are additionally ordered
+    // around the ring by their connected-researcher IDs, so projects
+    // sharing researchers start out closer together, further cutting down
+    // on initial crossings.
+    (function placeProjectNodesOnRing() {
+      var projectNodes = nodes.filter(function (n) { return n.type === "project"; });
+      if (!projectNodes.length) return;
+
+      function researcherSignature(projectId) {
+        return links
+          .filter(function (l) { return l.kind === "project" && l.target === projectId; })
+          .map(function (l) { return l.source; })
+          .sort()
+          .join(",");
+      }
+
+      projectNodes.sort(function (a, b) {
+        return researcherSignature(a.id).localeCompare(researcherSignature(b.id));
+      });
+
+      var ringRadius = Math.min(width, height) * 0.25;
+      projectNodes.forEach(function (n, i) {
+        var angle = (i / projectNodes.length) * 2 * Math.PI;
+        n.x = width / 2 + ringRadius * Math.cos(angle);
+        n.y = height / 2 + ringRadius * Math.sin(angle);
+      });
+    })();
+
     var simulation = d3.forceSimulation(nodes)
       .force("link",    d3.forceLink(links).id(function (d) { return d.id; })
-        .distance(function (d) { return d.kind === "skill" ? 120 : 100; }))
-      .force("charge",  d3.forceManyBody().strength(-260))
+        .distance(function (d) { return d.kind === "skill" ? tuning.skillLinkDistance : tuning.linkDistance; }))
+      .force("charge",  d3.forceManyBody().strength(tuning.charge))
       .force("center",  d3.forceCenter(width / 2, height / 2))
-      .force("collide", d3.forceCollide(36))
-      .force("x",       d3.forceX(width / 2).strength(0.05))
-      .force("y",       d3.forceY(height / 2).strength(0.05))
-      .force("skillRing", d3.forceRadial(skillRingRadius, width / 2, height / 2)
-        .strength(function (d) { return d.type === "skill" ? 0.5 : 0; }));
+      .force("collide", d3.forceCollide(tuning.collideRadius))
+      .force("x",       d3.forceX(width / 2).strength(tuning.centerStrength))
+      .force("y",       d3.forceY(height / 2).strength(tuning.centerStrength))
+      .force("skillRing", d3.forceRadial(tuning.skillRingRadius, width / 2, height / 2)
+        .strength(function (d) { return d.type === "skill" ? tuning.skillRingStrength : 0; }));
+
+    // Graph tuning controls (sliders for charge/link-distance/collide/etc.)
+    // are temporarily disabled — the corresponding HTML panel in index.md is
+    // commented out too. The `tuning` object above still holds the actual
+    // force defaults, those are untouched; only the live-slider wiring below
+    // is disabled. To re-enable: uncomment this block, uncomment the
+    // <details class="researcher-graph-tuning"> panel in
+    // docs/active-projects/index.md, and restore the call to
+    // bindTuningControls() below.
+    /*
+    // Re-applies every tuning value to its force (some, like distance/radius
+    // functions, cache per-node/per-link values and need their setter
+    // re-invoked to pick up a change, not just the underlying number
+    // mutated) and reheats the simulation so the new layout is visible.
+    function applyTuning() {
+      simulation.force("charge").strength(tuning.charge);
+      simulation.force("link").distance(function (d) {
+        return d.kind === "skill" ? tuning.skillLinkDistance : tuning.linkDistance;
+      });
+      simulation.force("collide").radius(tuning.collideRadius);
+      simulation.force("x").strength(tuning.centerStrength);
+      simulation.force("y").strength(tuning.centerStrength);
+      simulation.force("skillRing")
+        .radius(tuning.skillRingRadius)
+        .strength(function (d) { return d.type === "skill" ? tuning.skillRingStrength : 0; });
+      simulation.alpha(0.5).restart();
+    }
+
+    // Wires up <input type="range" id="tune-..."> + a sibling "#tune-...-val"
+    // display span, if present on the page, to a `tuning` key.
+    function bindTuningControls() {
+      var sliders = [
+        { id: "tune-charge", key: "charge" },
+        { id: "tune-link-distance", key: "linkDistance" },
+        { id: "tune-skill-link-distance", key: "skillLinkDistance" },
+        { id: "tune-collide", key: "collideRadius" },
+        { id: "tune-center-strength", key: "centerStrength" },
+        { id: "tune-skill-ring-radius", key: "skillRingRadius" },
+        { id: "tune-skill-ring-strength", key: "skillRingStrength" }
+      ];
+
+      sliders.forEach(function (slider) {
+        var input = document.getElementById(slider.id);
+        if (!input) return;
+        var valueEl = document.getElementById(slider.id + "-val");
+
+        input.value = tuning[slider.key];
+        if (valueEl) valueEl.textContent = tuning[slider.key];
+
+        // Use .oninput (property) to avoid stacking listeners on re-render
+        input.oninput = function () {
+          tuning[slider.key] = parseFloat(input.value);
+          if (valueEl) valueEl.textContent = tuning[slider.key];
+          applyTuning();
+        };
+      });
+
+      var resetBtn = document.getElementById("tune-reset");
+      if (resetBtn) {
+        resetBtn.onclick = function () {
+          location.reload();
+        };
+      }
+    }
+
+    bindTuningControls();
+    */
 
     // ── Links & nodes groups ───────────────────────────────────────────────────
     var linkLayer = g.append("g").attr("class", "rg-links");

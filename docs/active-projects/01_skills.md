@@ -23,9 +23,6 @@ We specify a list of some specific skills or tools commonly used in imaging rese
 ??? info skill-card "PETPrep"
     A BIDS-app for preprocessing PET data. See documentation [here](https://petprep.readthedocs.io/en/latest/index.html){: target="_blank" rel="noopener" }. <a class="skill-graph-button" href="../?skill=PETPrep"><span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph</a>
 
-??? info skill-card "PI"
-    Arguably the most important research skill, including management of funding, ethical approval, and supervision of projects. <a class="skill-graph-button" href="../?skill=PI"><span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph</a>
-
 ??? info skill-card "RedCap"
     RedCap is a secure web application for building and managing online surveys and databases. It is one of few [platforms at KI](https://medarbetare.ki.se/forskarstod/hantera-forskningsdata/skapa-samla-in-och-lagra-forskningsdata/redcap/introduktion-till-redcap){: target="_blank" rel="noopener" } that allow for collecting personal information. <a class="skill-graph-button" href="../?skill=RedCap"><span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph</a>
 
