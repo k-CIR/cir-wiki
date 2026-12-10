@@ -333,6 +333,60 @@ figure.float-right-box {
     color: var(--md-accent-bg-color, #fff);
 }
 
+/* Temporary tuning panel for finding good default force-simulation values
+   (see tuning/bindTuningControls() in researcher-graph.js). */
+.md-typeset details.researcher-graph-tuning {
+    margin: 1rem 0 0;
+    font-size: 0.85rem;
+}
+
+.researcher-graph-tuning__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.75rem 1.5rem;
+    margin: 0.75rem 0;
+}
+
+.researcher-graph-tuning__grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.78rem;
+    color: var(--md-default-fg-color--light);
+}
+
+.researcher-graph-tuning__grid input[type="range"] {
+    width: 100%;
+}
+
+.researcher-graph-tuning__val {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--md-default-fg-color);
+}
+
+.researcher-graph-tuning__reset {
+    font: inherit;
+    font-size: 0.78rem;
+    padding: 0.3rem 0.8rem;
+    border-radius: 6px;
+    border: 1px solid var(--md-default-fg-color--lighter);
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color);
+    cursor: pointer;
+}
+
+.researcher-graph-tuning__reset:hover {
+    border-color: var(--md-accent-fg-color);
+    color: var(--md-accent-fg-color);
+}
+
+.researcher-graph-tuning__hint {
+    margin: 0.6rem 0 0;
+    font-size: 0.75rem;
+    color: var(--md-default-fg-color--light);
+}
+
 /* ── Project list (active-projects/index.md) ──────────────────────────────── */
 .project-list-section {
     margin-top: 1.5rem;
