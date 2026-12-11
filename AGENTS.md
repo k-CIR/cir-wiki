@@ -94,6 +94,12 @@ CIRI to know about, rename `active-projects/`, etc.), update
 infer structure from the CSV headers, it expects the same fixed columns
 `docs/javascripts/researcher-graph.js` does (see below).
 
+The same function also folds in prose from `docs/active-projects/skills.json`
+(read by `_read_skill_descriptions()`) under each skill's `### <skill>`
+heading, so CIRI can answer "what is X" in addition to "who knows X" —
+see "Keeping skill descriptions in sync" below for why that file, and not
+a `_ciri_*.md` file, is the source for this prose.
+
 ### CIRI retrieval reliability: query-planner subtree routing and phrasing
 
 CIRI's retrieval is a plain keyword/TF-IDF search (`wiki_index.py`) with no
@@ -204,59 +210,71 @@ two CSVs, so non-technical editors can update it without touching code:
   `researchers.csv` **case-insensitively** (exact string otherwise). A
   mismatch logs a console warning naming the project and the unmatched
   researcher, and that edge is simply skipped.
-- A researcher not referenced by **any** project (an "orphan") is hidden
-  from the graph entirely, not just dimmed.
 - `summary` supports basic `[link text](https://...)` Markdown-style links
   (parsed by `linkifyText()` in the JS); other text is rendered literally.
-- Skills are optional. When present, they:
-  1. Power the "Show skills" toggle on the graph (adds skill nodes,
-     shared across researchers who list the same skill name, arranged on
-     an outer ring to reduce edge crossing).
-  2. Show as clickable chips after each researcher's name in a project
-     card's "Researchers:" list, each linking to
-     `active-projects/01_skills.md#<skill name>`.
 
-### Keeping the Skills page in sync
+### Projects view vs. Skills view
 
-`docs/active-projects/01_skills.md` should have one collapsible card per
-distinct skill named anywhere in `researchers.csv`'s `skill1`-`skill5`
-columns, **in alphabetical order**:
+The graph has a **Projects / Skills** segmented toggle above it
+(`#graph-view-toggle` in `index.md`) that switches which hub node type is
+shown, instead of layering skill nodes on top of projects (that used to
+make the combined graph hard to read — see git history on this file for
+the old "Show skills" checkbox design if you need it).
 
-```
-??? info skill-card "Skill Name"
-    Description text. <a class="skill-graph-button" href="../?skill=Skill%20Name"><span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph</a>
-```
+- **Projects view** (default): researcher + project nodes/links, same
+  behaviour as before. A researcher not referenced by **any** project (an
+  "orphan") is hidden from the graph entirely, not just dimmed.
+- **Skills view**: researcher + skill nodes/links instead — one skill node
+  per distinct value across `researchers.csv`'s `skill1`-`skill5` columns,
+  connected to every researcher who lists it. Project nodes are not shown
+  at all here. A researcher with **no** skills listed is hidden entirely
+  in this view (independently of whether they're hidden/shown in the
+  Projects view — the two orphan rules are evaluated separately in
+  `buildGraphData()`/`render()` in `researcher-graph.js`).
+- Switching views also swaps the legend dots (`#legend-projects` /
+  `#legend-skill`) and hides the modality filter chips (which only apply
+  to projects) via `updateViewChrome()`.
+- Clicking a researcher's skill chip inside a project card (or the
+  fullscreen popup) switches to the Skills view and highlights that skill
+  node (`jumpToSkill()`), the same as the `?skill=<name>` URL query
+  parameter deep-link does on page load.
+- Hub nodes (project or skill, whichever view is active) keep their own
+  object identity and force-simulation position across view switches —
+  only placed on the initial ring once per hub type (`placeHubNodesOnRing()`)
+  — so toggling back and forth doesn't reshuffle a layout already settled.
 
-- The skill-chip links above match cards by slugifying the `<summary>`
-  text (see `docs/javascripts/skills-page.js`), so the title in quotes
-  must match the skill name used in the CSV (case/spacing-insensitive).
-- URL-encode the skill name in the `?skill=` query string if it contains
-  spaces or other special characters (e.g. `Clinical%20research`).
-- If you don't have real content yet for a new skill, use a clearly
-  labelled placeholder (see existing entries) rather than inventing
-  details.
+### Keeping skill descriptions in sync
 
-### Directory-URL gotcha
+Skill *cards* (the list below the graph in the Skills view, and the
+fullscreen popup) are driven by the same `skill1`-`skill5` columns as the
+graph itself — add a skill to `researchers.csv` and it gets a node and a
+card automatically, no separate page to maintain. Prose descriptions for
+those cards come from **`docs/active-projects/skills.json`**: a JSON array
+of `{ "name": ..., "description": ... }` objects, matched to a graph skill
+node case-insensitively by name. `description` supports the same basic
+`[link text](https://...)` Markdown-style links as project summaries
+(parsed by the same `linkifyText()` in the JS).
 
-`use_directory_urls` is on (MkDocs default): `index.md` files build to
-their directory's own `index.html` (no subfolder), while any other `.md`
-file (e.g. `01_skills.md`) builds into its own subdirectory
-(`active-projects/01_skills/index.html`). This means relative links
-between `active-projects/index.md` and `active-projects/01_skills.md` are
-**not** simply `01_skills.md` / `index.md` — from the Skills page back to
-the graph it's `../?skill=...`, and from the graph forward to the Skills
-page it's `01_skills/#...`. Getting this wrong is a common source of
-silent 404s on internal links with query strings or hashes, since MkDocs'
-automatic `.md`-link rewriting only rewrites hrefs that literally end in
-`.md` (a query string or hash after it defeats that check). When in doubt,
-check `site/` (or a fresh `mkdocs build`) for the actual built path rather
-than assuming.
+- A skill used in `researchers.csv` with no matching entry in
+  `skills.json` still gets a node and a card, just with a placeholder
+  "No description yet." body — add an entry there to fill it in, rather
+  than inventing details.
+- `skills.json` is fetched client-side exactly like the two CSVs (same
+  `fetch("./skills.json")` pattern in `researcher-graph.js`); a missing or
+  malformed file degrades gracefully to placeholder descriptions rather
+  than breaking the graph.
+- `ginger_chat_backend/app/wiki_index.py`'s `_read_skill_descriptions()`
+  also reads this same file server-side, so CIRI can describe a skill (not
+  just say who has it) — see "CIRI ingests the Active Projects CSVs
+  directly" above. Keep this file as the single place skill prose lives;
+  don't duplicate it into a hand-written `_ciri_*.md` file too, for the
+  same "don't produce duplicate/competing chunks" reason that section
+  gives for the researcher/project data.
 
-### Remember to update the Skills page too
-
-`researchers.csv` / `projects.csv` drive both the interactive graph and
-(via `_render_active_projects_markdown()`, see above) CIRI's answers
-automatically — but `docs/active-projects/01_skills.md` is still a
-hand-written page, since it carries real descriptive prose per skill that
-isn't in the CSV. After adding/removing a skill in `researchers.csv`, add
-or remove its matching `skill-card` entry there too.
+There used to be a hand-written `docs/active-projects/01_skills.md` page
+(one collapsible `??? info skill-card "Name"` block per skill, with a
+"View in graph" link back to `index.md?skill=...`) that served this same
+purpose as a real wiki page. It was removed once the graph's own Skills
+view could show the same cards in place of the project list, so its
+content lives in `skills.json` now; there's no separate Skills page left
+in `mkdocs.yml`'s nav to keep in sync with the CSVs' skills.
