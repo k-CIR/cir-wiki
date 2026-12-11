@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import logging
 import math
 import re
@@ -379,6 +380,40 @@ def _read_csv_rows(path: Path) -> list[dict[str, str]]:
         return [dict(row) for row in csv.DictReader(handle)]
 
 
+def _read_skill_descriptions(path: Path) -> dict[str, str]:
+    """Reads docs/active-projects/skills.json — the same file
+    researcher-graph.js fetches at runtime to populate skill cards in the
+    graph's Skills view — and returns a lower-cased name -> description map.
+
+    This is the only place these descriptions exist as prose (the CSVs only
+    ever say *who* has a skill, not what it is), so folding them in here is
+    what lets `_render_active_projects_markdown()` answer "what is X"
+    questions in addition to "who knows X" ones. Returns {} if the file is
+    missing or malformed rather than raising, matching `_read_csv_rows`'s
+    tolerance for an absent/incomplete active-projects data set.
+    """
+
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.exception("Failed to parse skills.json at %s", path)
+        return {}
+
+    descriptions: dict[str, str] = {}
+    if not isinstance(data, list):
+        return descriptions
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()
+        description = str(entry.get("description") or "").strip()
+        if name and description:
+            descriptions[name.lower()] = description
+    return descriptions
+
+
 def _render_active_projects_markdown(docs_root: Path) -> str | None:
     """Regenerates the researcher/skill/project directory straight from the
     live CSVs so it can never drift out of sync with the Active Projects
@@ -389,6 +424,7 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
     base = docs_root / "active-projects"
     researcher_rows = _read_csv_rows(base / "researchers.csv")
     project_rows = _read_csv_rows(base / "projects.csv")
+    skill_descriptions = _read_skill_descriptions(base / "skills.json")
     if not researcher_rows and not project_rows:
         return None
 
@@ -452,6 +488,9 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
             names = skill_researchers[skill]
             joined_names = ", ".join(names)
             lines.append(f"### {skill}")
+            description = skill_descriptions.get(skill.lower())
+            if description:
+                lines.append(f"Description: {description}")
             # Several equivalent phrasings of the same fact, on purpose: the
             # retriever below is a plain keyword/TF-IDF search with no
             # synonym handling, so a question like "who knows BIDS?" only
