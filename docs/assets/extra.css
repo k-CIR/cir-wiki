@@ -81,72 +81,6 @@
     word-break: break-word;
 }
 
-/* "View in graph" button on the Skills page, pinned to the top-right
-   corner of a skill's expanded details content. Usage in markdown:
-   ??? info skill-card "Title"
-       Description text... <a class="skill-graph-button" href="...">
-         <span class="skill-graph-button__icon" aria-hidden="true"></span>View in graph
-       </a>
-   The admonition/details extension reads every space-separated word before
-   the quoted title as a CSS class, so "skill-card" lands on the <details>
-   alongside "info" — scoping the positioning below to just these cards.
-   --skill-button-h is shared by the paragraph's reserved height and the
-   button's own height so the reserved space always matches the button's
-   actual footprint (not just the text line it sits next to). */
-.md-typeset details.skill-card {
-    --skill-button-h: 2rem;
-    margin: 0.4em 0;
-    transition: box-shadow 0.2s ease;
-}
-
-/* Briefly flashed by skills-page.js when arriving via a "view in graph"
-   deep link, so the matched card stands out among the collapsed list. */
-.md-typeset details.skill-card.skill-card--target {
-    box-shadow: 0 0 0 2px var(--md-accent-fg-color);
-}
-
-.md-typeset details.skill-card > p:first-of-type {
-    position: relative;
-    padding-right: 7.5rem;
-    min-height: var(--skill-button-h);
-}
-
-.md-typeset .skill-graph-button {
-    position: absolute;
-    top: 0;
-    right: 0;
-    box-sizing: border-box;
-    height: var(--skill-button-h);
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.3rem 0.7rem;
-    border-radius: 6px;
-    border: 1px solid var(--md-accent-fg-color);
-    background: var(--md-default-bg-color);
-    color: var(--md-accent-fg-color);
-    font-size: 0.72rem;
-    font-weight: 600;
-    text-decoration: none;
-    white-space: nowrap;
-    transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.md-typeset .skill-graph-button:hover {
-    background: var(--md-accent-fg-color);
-    color: var(--md-accent-bg-color, #fff);
-}
-
-.md-typeset .skill-graph-button__icon {
-    display: inline-block;
-    width: 0.85em;
-    height: 0.85em;
-    flex-shrink: 0;
-    background-color: currentColor;
-    -webkit-mask: url("icons/network.svg") no-repeat center / contain;
-    mask: url("icons/network.svg") no-repeat center / contain;
-}
-
 /* Float image+caption box to the right with text wrap */
 figure.float-right-box {
     float: right;
@@ -222,18 +156,55 @@ figure.float-right-box {
 [data-md-color-scheme="slate"] .rg-legend-dot--completed  { background: #3bb367; }
 [data-md-color-scheme="slate"] .rg-legend-dot--skill      { background: #f472b6; }
 
-.researcher-graph-skills-toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
+/* Wraps *multiple* legend entries (e.g. the three project-status dots) so
+   the whole group can be shown/hidden together by JS when the
+   Projects/Skills view toggle switches, without disturbing the parent's
+   own flex layout/gap (display:contents removes this wrapper from the box
+   model, so its children lay out exactly as if they were direct flex
+   children of .researcher-graph-legend). Only use this on a wrapper around
+   several already-complete "dot + label" entries — applying it directly to
+   a single dot+label element (like #legend-skill) would split that single
+   entry's own dot and text into two independent flex items instead of one,
+   breaking the dot's vertical centering against its label. */
+.researcher-graph-legend__group {
+    display: contents;
+}
+
+/* Projects/Skills segmented view toggle, replacing the old "Show skills"
+   checkbox. Two buttons sharing one bordered, rounded pill; the active one
+   is filled with the accent colour. */
+.researcher-graph-view-toggle {
+    display: inline-flex;
+    border: 1px solid var(--md-default-fg-color--lighter);
+    border-radius: 999px;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+
+.rg-view-toggle-btn {
+    font: inherit;
     font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.3rem 0.9rem;
+    border: none;
+    background: var(--md-default-bg-color);
     color: var(--md-default-fg-color--light);
     cursor: pointer;
     white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.researcher-graph-skills-toggle input {
-    cursor: pointer;
+.rg-view-toggle-btn + .rg-view-toggle-btn {
+    border-left: 1px solid var(--md-default-fg-color--lighter);
+}
+
+.rg-view-toggle-btn:hover {
+    color: var(--md-default-fg-color);
+}
+
+.rg-view-toggle-btn.is-active {
+    background: var(--md-accent-fg-color);
+    color: var(--md-accent-bg-color, #fff);
 }
 
 .researcher-graph-tooltip {
@@ -339,12 +310,13 @@ figure.float-right-box {
     background: var(--md-default-bg-color);
 }
 
-/* Project card popup, shown only while fullscreen (the project list below
-   the graph is outside the fullscreen element, so it's otherwise
-   unreachable there) — see updateProjectPopupForFullscreen() in
+/* Project/skill card popup, shown only while fullscreen (the list below the
+   graph is outside the fullscreen element, so it's otherwise unreachable
+   there) — see showHubPopup()/updateHubPopupForFullscreen() in
    researcher-graph.js. Reuses .project-list-item__* classes from the
-   normal list cards below so the content matches visually. */
-.graph-project-popup {
+   normal list cards below so the content matches visually, for whichever
+   of the two views (Projects/Skills) is currently active. */
+.graph-card-popup {
     display: none;
     position: absolute;
     left: 0.75rem;
@@ -361,11 +333,11 @@ figure.float-right-box {
     font-size: 0.85rem;
 }
 
-.graph-project-popup.is-visible {
+.graph-card-popup.is-visible {
     display: block;
 }
 
-.graph-project-popup__header {
+.graph-card-popup__header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -541,7 +513,10 @@ figure.float-right-box {
     padding: 0.12rem 0.5rem;
     border-radius: 999px;
     background: var(--md-default-fg-color--lightest);
-    color: var(--md-default-fg-color--light);
+    /* Full-strength text colour, not the --light variant: against the
+       already-very-light --lightest pill background, the --light variant
+       read as low-contrast grey-on-grey, especially in light mode. */
+    color: var(--md-default-fg-color);
     white-space: nowrap;
 }
 
@@ -585,7 +560,9 @@ figure.float-right-box {
 
 .project-list-item__description {
     margin: 0 0 0.6rem;
-    color: var(--md-default-fg-color--light);
+    /* Full-strength text colour: the --light variant was low-contrast
+       against the card background, especially in light mode. */
+    color: var(--md-default-fg-color);
 }
 
 .project-list-item__contributors-label {
@@ -620,7 +597,8 @@ figure.float-right-box {
     border-radius: 999px;
     border: 1px solid transparent;
     background: var(--md-default-fg-color--lightest);
-    color: var(--md-default-fg-color--light);
+    /* Full-strength text colour, same reasoning as .project-list-item__modality. */
+    color: var(--md-default-fg-color);
     white-space: nowrap;
     text-decoration: none;
     cursor: pointer;

@@ -1,16 +1,28 @@
-/* Researcher–Project force-directed graph for the Active Projects page.
- * Requires D3 v7 to be loaded before this script.
+/* Researcher–Project / Researcher–Skill force-directed graph for the Active
+ * Projects page. Requires D3 v7 to be loaded before this script.
  * Works with MkDocs Material instant navigation via document$.subscribe().
  *
- * The graph is built from two hand-editable CSV files (no build step needed):
+ * The graph is built from three hand-editable files (no build step needed):
  *   - researchers.csv : name, link, skill1..skill5
  *   - projects.csv    : name, summary, status, researcher1..researcher5,
  *                        3T, 7T, MEG, EEG, PET-CT (binary flags), link
+ *   - skills.json     : [{ name, description }, ...] — optional prose per
+ *                        distinct skill name used in researchers.csv.
  * Projects reference researchers by name; those names are matched
  * (case-insensitively) against researchers.csv to build the graph edges.
- * Skills are optional per-researcher tags; when the "Show skills" toggle is
- * on, each distinct skill becomes its own node connected to every researcher
- * who lists it.
+ *
+ * The graph has two mutually exclusive views, switched with the
+ * Projects/Skills toggle above it:
+ *   - "projects" (default): researchers + project nodes, same as before.
+ *   - "skills": researchers + skill nodes (one per distinct skill name),
+ *     each connected to every researcher who lists it. Project nodes are
+ *     not shown at all in this view (skills *replace* projects rather than
+ *     layering on top of them, which used to make the combined graph hard
+ *     to read).
+ * Whichever view is active, its hub type (project or skill) is generically
+ * referred to below as "the hub" — most of the interaction code (search,
+ * click-to-highlight, the list below the graph, the fullscreen popup) is
+ * written once against that generic concept rather than duplicated per view.
  */
 (function () {
   "use strict";
@@ -26,6 +38,18 @@
   var RESEARCHER_COLUMNS = ["researcher1", "researcher2", "researcher3", "researcher4", "researcher5"];
   var SKILL_COLUMNS = ["skill1", "skill2", "skill3", "skill4", "skill5"];
 
+  // Watches Material's light/dark palette toggle, which flips
+  // document.body's data-md-color-scheme attribute instantly without a page
+  // navigation (so document$.subscribe(init) never fires for it on its
+  // own). render() reads that attribute once up front and bakes the result
+  // into plain SVG fill/stroke attributes for performance, so without this
+  // observer, toggling the palette after the graph has already rendered
+  // would leave it showing the *other* mode's (hardcoded) colours. Tracked
+  // at module scope (not inside init()) and disconnected before every
+  // re-attach so repeated init() calls (instant navigation, or the palette
+  // change this itself reacts to) never stack duplicate observers.
+  var paletteObserver = null;
+
   function init() {
     var svgEl = document.getElementById("researcher-graph-svg");
     if (!svgEl) return;
@@ -33,11 +57,15 @@
     // Clear previous render (triggered again on instant-navigation re-entry)
     d3.select("#researcher-graph-svg").selectAll("*").remove();
 
+    if (paletteObserver) { paletteObserver.disconnect(); }
+    paletteObserver = new MutationObserver(function () { init(); });
+    paletteObserver.observe(document.body, { attributes: true, attributeFilter: ["data-md-color-scheme"] });
+
     var wrapper = svgEl.closest(".researcher-graph-wrapper");
     var width = (wrapper ? wrapper.clientWidth : 800) || 800;
     var height = 672; // 560 + 20%
 
-    // Populated by render() once the graph data has loaded, so the project
+    // Populated by render() once the graph data has loaded, so the card
     // popup (see render()) can react to fullscreen changes that happen
     // before that — this object is the only thing shared between the two,
     // since render() is a sibling function and can't close over locals
@@ -96,16 +124,44 @@
       fetch("./projects.csv").then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status + " loading projects.csv");
         return r.text();
-      })
+      }),
+      fetchSkillsJson()
     ])
       .then(function (results) {
         var researcherRows = csvToObjects(results[0]);
         var projectRows = csvToObjects(results[1]);
-        var data = buildGraphData(researcherRows, projectRows);
+        var skillDescById = results[2];
+        var data = buildGraphData(researcherRows, projectRows, skillDescById);
         render(data, width, height, fullscreenHooks);
       })
       .catch(function (err) {
         console.error("[researcher-graph] Failed to load researchers.csv / projects.csv:", err);
+      });
+  }
+
+  // skills.json is optional extra prose per skill (see docs/active-projects
+  // "Add or edit a skill description"); its absence or malformed content
+  // must never block the graph itself from rendering, so failures here
+  // resolve to an empty map instead of rejecting the outer Promise.all.
+  function fetchSkillsJson() {
+    return fetch("./skills.json")
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (rows) {
+        var byKey = {};
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+          if (!row || !row.name) return;
+          var key = String(row.name).trim().toLowerCase();
+          if (!key) return;
+          byKey[key] = String(row.description || "").trim();
+        });
+        return byKey;
+      })
+      .catch(function (err) {
+        console.warn("[researcher-graph] Failed to load skills.json (skill cards will show a placeholder description):", err);
+        return {};
       });
   }
 
@@ -180,17 +236,21 @@
     );
   }
 
-  // Builds the {nodes, links, skillNodes, skillLinks} structure the renderer
-  // expects, from the two parsed CSV row sets. `nodes`/`links` cover
-  // researchers and projects only (always shown); `skillNodes`/`skillLinks`
-  // are the optional extra layer added when the "Show skills" toggle is on.
-  function buildGraphData(researcherRows, projectRows) {
-    var nodes = [];
-    var links = [];
+  // Builds the data the renderer expects, from the parsed CSV row sets plus
+  // the optional skill-description map. Researcher nodes are built once and
+  // shared between both views (so a researcher visible in both keeps a
+  // stable identity/position); `projectViewResearcherIds` /
+  // `skillViewResearcherIds` say which of them are visible in each view.
+  function buildGraphData(researcherRows, projectRows, skillDescById) {
+    var researcherNodes = [];
     var researcherByName = {};
+    var projectNodes = [];
+    var projectLinks = [];
     var skillById = {};
     var skillLinks = [];
     var skillLinkKeys = {};
+    var connectedToProjectIds = new Set();
+    var connectedToSkillIds = new Set();
 
     researcherRows.forEach(function (r) {
       if (!r.name) return;
@@ -205,19 +265,25 @@
         link: r.link || "",
         skills: skills
       };
-      nodes.push(node);
+      researcherNodes.push(node);
       researcherByName[r.name.trim().toLowerCase()] = node;
 
       skills.forEach(function (skillName) {
         var skillKey = skillName.toLowerCase();
         var skillId = "sk-" + slugify(skillName);
         if (!skillById[skillKey]) {
-          skillById[skillKey] = { id: skillId, label: skillName, type: "skill" };
+          skillById[skillKey] = {
+            id: skillId,
+            label: skillName,
+            type: "skill",
+            description: skillDescById[skillKey] || ""
+          };
         }
         var linkKey = node.id + "|" + skillId;
         if (!skillLinkKeys[linkKey]) {
           skillLinkKeys[linkKey] = true;
           skillLinks.push({ source: node.id, target: skillId, kind: "skill" });
+          connectedToSkillIds.add(node.id);
         }
       });
     });
@@ -229,7 +295,7 @@
         .filter(function (m) { return truthy(p[m.col]); })
         .map(function (m) { return m.label; });
 
-      nodes.push({
+      projectNodes.push({
         id: id,
         label: p.name,
         type: "project",
@@ -250,41 +316,56 @@
           );
           return;
         }
-        links.push({ source: rNode.id, target: id, kind: "project" });
+        projectLinks.push({ source: rNode.id, target: id, kind: "project" });
+        connectedToProjectIds.add(rNode.id);
       });
     });
 
     var skillNodes = Object.keys(skillById).map(function (k) { return skillById[k]; });
 
-    // Hide orphan researchers: anyone not connected to at least one project
-    // is dropped entirely (not just dimmed), along with any of their skill
-    // links/nodes that would otherwise be left dangling with no connections.
-    var connectedResearcherIds = new Set(
-      links.map(function (l) { return l.source; })
-    );
-    nodes = nodes.filter(function (n) {
-      return n.type !== "researcher" || connectedResearcherIds.has(n.id);
-    });
-    skillLinks = skillLinks.filter(function (l) {
-      return connectedResearcherIds.has(l.source);
-    });
-    var skillIdsStillLinked = new Set(skillLinks.map(function (l) { return l.target; }));
-    skillNodes = skillNodes.filter(function (n) { return skillIdsStillLinked.has(n.id); });
-
-    return { nodes: nodes, links: links, skillNodes: skillNodes, skillLinks: skillLinks };
+    return {
+      researcherNodes: researcherNodes,
+      projectNodes: projectNodes,
+      projectLinks: projectLinks,
+      skillNodes: skillNodes,
+      skillLinks: skillLinks,
+      projectViewResearcherIds: connectedToProjectIds,
+      skillViewResearcherIds: connectedToSkillIds
+    };
   }
 
   function render(rawData, width, height, fullscreenHooks) {
     // Deep-copy so D3 can mutate freely across re-renders
-    var nodes = rawData.nodes.map(function (d) { return Object.assign({}, d); });
-    var links = rawData.links.map(function (d) { return Object.assign({}, d); });
-    // Optional skill layer: kept out of `nodes`/`links` until the "Show
-    // skills" toggle is switched on (see setSkillsVisible below).
-    var skillNodesAll = (rawData.skillNodes || []).map(function (d) { return Object.assign({}, d); });
-    var skillLinksAll = (rawData.skillLinks || []).map(function (d) { return Object.assign({}, d); });
-    var skillsVisible = false;
+    var researcherNodeById = {};
+    rawData.researcherNodes.forEach(function (d) {
+      researcherNodeById[d.id] = Object.assign({}, d);
+    });
+    var projectNodes = rawData.projectNodes.map(function (d) { return Object.assign({}, d); });
+    var projectLinks = rawData.projectLinks.map(function (d) { return Object.assign({}, d); });
+    var skillNodes = rawData.skillNodes.map(function (d) { return Object.assign({}, d); });
+    var skillLinks = rawData.skillLinks.map(function (d) { return Object.assign({}, d); });
+    var projectViewResearcherIds = rawData.projectViewResearcherIds;
+    var skillViewResearcherIds = rawData.skillViewResearcherIds;
+
+    // "projects" or "skills" — which hub type is currently shown. Projects
+    // is always the default/landing view.
+    var currentView = "projects";
+
+    function currentHubType() { return currentView === "skills" ? "skill" : "project"; }
+    function hubNodesForView(view) { return view === "skills" ? skillNodes : projectNodes; }
+    function hubLinksForView(view) { return view === "skills" ? skillLinks : projectLinks; }
+    function researcherIdsForView(view) { return view === "skills" ? skillViewResearcherIds : projectViewResearcherIds; }
+
+    // The live arrays handed to the simulation/renderer; rebuilt wholesale
+    // by applyView() on every switch.
+    var nodes = [];
+    var links = [];
 
     // ── Colour scheme (respects Material light / dark mode) ──────────────────
+    // Light-mode link opacity is deliberately higher than the dark-mode
+    // value (0.14 read as "pretty much invisible" against the light card
+    // background) rather than symmetric — the two modes don't need the same
+    // raw alpha to read as similarly-visible against their own background.
     var isDark = document.body.getAttribute("data-md-color-scheme") === "slate";
     var C = {
       researcher : isDark ? "#60a5fa" : "#2563eb",
@@ -292,10 +373,17 @@
       projectPlanning : isDark ? "#a78bfa" : "#7c3aed",
       projectCompleted: "#3bb367",
       skill      : isDark ? "#f472b6" : "#db2777",
-      link       : isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.14)",
-      skillLink  : isDark ? "rgba(244,114,182,0.35)" : "rgba(219,39,119,0.3)",
+      link       : isDark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.35)",
       label      : isDark ? "#d1d5db" : "#1f2937",
+      // Text halo: kept light in light mode (vs. the node outline below) so
+      // it still reads as a contrasting "glow" behind label text crossing
+      // over busy, variously-coloured node/link backgrounds.
       labelStroke: isDark ? "#0f172a" : "#ffffff",
+      // Node circle outline: a white outline in light mode nearly
+      // disappears against the page's own light background. Dark mode is
+      // unaffected (its dark outline already reads fine against bright
+      // node fills on a dark background).
+      nodeStroke : isDark ? "#0f172a" : "#1f2937",
       dim        : 0.12,
     };
 
@@ -307,10 +395,19 @@
       return C.projectActive;
     }
 
+    // Project (hub) nodes are the biggest, since they summarise the most
+    // information (status, modalities). Skill nodes are deliberately
+    // smaller than researcher nodes (80%) — unlike projects they never
+    // replace researchers as the "main" thing being looked at, they're
+    // just the connecting hub for whichever view is active.
+    var RESEARCHER_RADIUS = 19;
+    var PROJECT_RADIUS = 26;
+    var SKILL_RADIUS = RESEARCHER_RADIUS * 0.8;
+
     function nodeRadius(d) {
-      if (d.type === "project") return 26;
-      if (d.type === "skill") return 14;
-      return 19;
+      if (d.type === "project") return PROJECT_RADIUS;
+      if (d.type === "skill") return SKILL_RADIUS;
+      return RESEARCHER_RADIUS;
     }
 
     function findNode(id) {
@@ -358,14 +455,6 @@
     // addition to forceCenter (which only recentres the overall centroid),
     // so disconnected clusters drift apart less and sit closer together.
     //
-    // Skill nodes get a separate, longer link distance plus a forceRadial
-    // that pulls them onto a fixed ring around the centre (strength 0 for
-    // every other node, so it's a no-op until skills are shown). Without
-    // this, skill nodes free-float among the researcher/project cluster and
-    // their edges cross it messily; pinning them to an outer ring turns
-    // that into a cleaner "halo" with far fewer crossings, since skill
-    // edges then mostly radiate outward instead of cutting back inward.
-    //
     // All the magic numbers below are collected in `tuning` and exposed as
     // live sliders (see "Graph tuning controls", bindTuningControls()) so a
     // good default layout can be found by experimentation rather than
@@ -374,64 +463,17 @@
     var tuning = {
       charge: -380,
       linkDistance: 100,
-      skillLinkDistance: 120,
       collideRadius: 50,
-      centerStrength: 0.05,
-      skillRingRadius: Math.max(220, Math.min(width, height) * 0.42),
-      skillRingStrength: 0.5
+      centerStrength: 0.05
     };
 
-    // ── Initial node positions ───────────────────────────────────────────────
-    // Without this, d3.forceSimulation() assigns every node without an x/y
-    // a position on a tight spiral based purely on its index in the `nodes`
-    // array (the "phyllotaxis" pattern d3-force uses internally) — i.e.
-    // researcher/project order from the CSVs, not graph structure. That's a
-    // fairly arbitrary starting scaffold for the force layout to untangle
-    // from, and it's a common source of avoidable initial edge crossings.
-    //
-    // Any node here can have its starting `x`/`y` set explicitly before the
-    // simulation is created (as below) — d3 only auto-places nodes that
-    // don't already have one. Projects act as the graph's "hub" nodes, so
-    // giving them an orderly ring to start from (instead of the spiral)
-    // gives researchers a much less chaotic scaffold to settle into between
-    // the projects they connect to. Projects are additionally ordered
-    // around the ring by their connected-researcher IDs, so projects
-    // sharing researchers start out closer together, further cutting down
-    // on initial crossings.
-    (function placeProjectNodesOnRing() {
-      var projectNodes = nodes.filter(function (n) { return n.type === "project"; });
-      if (!projectNodes.length) return;
-
-      function researcherSignature(projectId) {
-        return links
-          .filter(function (l) { return l.kind === "project" && l.target === projectId; })
-          .map(function (l) { return l.source; })
-          .sort()
-          .join(",");
-      }
-
-      projectNodes.sort(function (a, b) {
-        return researcherSignature(a.id).localeCompare(researcherSignature(b.id));
-      });
-
-      var ringRadius = Math.min(width, height) * 0.25;
-      projectNodes.forEach(function (n, i) {
-        var angle = (i / projectNodes.length) * 2 * Math.PI;
-        n.x = width / 2 + ringRadius * Math.cos(angle);
-        n.y = height / 2 + ringRadius * Math.sin(angle);
-      });
-    })();
-
-    var simulation = d3.forceSimulation(nodes)
-      .force("link",    d3.forceLink(links).id(function (d) { return d.id; })
-        .distance(function (d) { return d.kind === "skill" ? tuning.skillLinkDistance : tuning.linkDistance; }))
+    var simulation = d3.forceSimulation()
+      .force("link",    d3.forceLink().id(function (d) { return d.id; }).distance(tuning.linkDistance))
       .force("charge",  d3.forceManyBody().strength(tuning.charge))
       .force("center",  d3.forceCenter(width / 2, height / 2))
       .force("collide", d3.forceCollide(tuning.collideRadius))
       .force("x",       d3.forceX(width / 2).strength(tuning.centerStrength))
-      .force("y",       d3.forceY(height / 2).strength(tuning.centerStrength))
-      .force("skillRing", d3.forceRadial(tuning.skillRingRadius, width / 2, height / 2)
-        .strength(function (d) { return d.type === "skill" ? tuning.skillRingStrength : 0; }));
+      .force("y",       d3.forceY(height / 2).strength(tuning.centerStrength));
 
     // Graph tuning controls (sliders for charge/link-distance/collide/etc.)
     // are temporarily disabled — the corresponding HTML panel in index.md is
@@ -448,15 +490,10 @@
     // mutated) and reheats the simulation so the new layout is visible.
     function applyTuning() {
       simulation.force("charge").strength(tuning.charge);
-      simulation.force("link").distance(function (d) {
-        return d.kind === "skill" ? tuning.skillLinkDistance : tuning.linkDistance;
-      });
+      simulation.force("link").distance(tuning.linkDistance);
       simulation.force("collide").radius(tuning.collideRadius);
       simulation.force("x").strength(tuning.centerStrength);
       simulation.force("y").strength(tuning.centerStrength);
-      simulation.force("skillRing")
-        .radius(tuning.skillRingRadius)
-        .strength(function (d) { return d.type === "skill" ? tuning.skillRingStrength : 0; });
       simulation.alpha(0.5).restart();
     }
 
@@ -466,11 +503,8 @@
       var sliders = [
         { id: "tune-charge", key: "charge" },
         { id: "tune-link-distance", key: "linkDistance" },
-        { id: "tune-skill-link-distance", key: "skillLinkDistance" },
         { id: "tune-collide", key: "collideRadius" },
-        { id: "tune-center-strength", key: "centerStrength" },
-        { id: "tune-skill-ring-radius", key: "skillRingRadius" },
-        { id: "tune-skill-ring-strength", key: "skillRingStrength" }
+        { id: "tune-center-strength", key: "centerStrength" }
       ];
 
       sliders.forEach(function (slider) {
@@ -500,6 +534,65 @@
     bindTuningControls();
     */
 
+    // ── Initial hub node positions ────────────────────────────────────────────
+    // Without this, d3.forceSimulation() assigns every node without an x/y
+    // a position on a tight spiral based purely on its index in the `nodes`
+    // array (the "phyllotaxis" pattern d3-force uses internally) — i.e.
+    // researcher/project order from the CSVs, not graph structure. That's a
+    // fairly arbitrary starting scaffold for the force layout to untangle
+    // from, and it's a common source of avoidable initial edge crossings.
+    //
+    // Hub nodes (whichever type is active) act as the graph's "hub" nodes,
+    // so giving them an orderly ring to start from (instead of the spiral)
+    // gives researchers a much less chaotic scaffold to settle into between
+    // the hubs they connect to. Hubs are additionally ordered around the
+    // ring by their connected-researcher IDs, so hubs sharing researchers
+    // start out closer together, further cutting down on initial crossings.
+    //
+    // Only runs once per hub type (guarded by checking for an existing x on
+    // every node in the set) so switching back to a view already visited
+    // keeps the layout the user settled on, instead of re-shuffling it.
+    // One-off manual nudges to a hub node's starting position, applied once
+    // right after the ring placement below gives it one — on top of
+    // wherever on the ring it would otherwise land, not a replacement for
+    // it. Keyed by node label (not id) so it reads directly against
+    // projects.csv/researchers.csv. Add entries here for further ad hoc
+    // start-position requests; the force simulation still takes over from
+    // this starting point exactly as it does for every other node.
+    var START_POSITION_NUDGES = {
+      "CAPSI": { dx: -20, dy: 0 }
+    };
+
+    function placeHubNodesOnRing(hubNodes, hubLinks) {
+      if (!hubNodes.length) return;
+      if (hubNodes.every(function (n) { return typeof n.x === "number"; })) return;
+
+      function researcherSignature(hubId) {
+        return hubLinks
+          .filter(function (l) { return l.target === hubId; })
+          .map(function (l) { return l.source; })
+          .sort()
+          .join(",");
+      }
+
+      var ordered = hubNodes.slice().sort(function (a, b) {
+        return researcherSignature(a.id).localeCompare(researcherSignature(b.id));
+      });
+
+      var ringRadius = Math.min(width, height) * 0.25;
+      ordered.forEach(function (n, i) {
+        if (typeof n.x === "number") return;
+        var angle = (i / ordered.length) * 2 * Math.PI;
+        n.x = width / 2 + ringRadius * Math.cos(angle);
+        n.y = height / 2 + ringRadius * Math.sin(angle);
+        var nudge = START_POSITION_NUDGES[n.label];
+        if (nudge) {
+          n.x += nudge.dx;
+          n.y += nudge.dy;
+        }
+      });
+    }
+
     // ── Links & nodes groups ───────────────────────────────────────────────────
     var linkLayer = g.append("g").attr("class", "rg-links");
     var nodeLayer = g.append("g").attr("class", "rg-nodes");
@@ -523,16 +616,20 @@
     var tooltip = d3.select("#researcher-graph-tooltip");
 
     // Rebuilds the link/node DOM selections from the current `links`/`nodes`
-    // arrays via a key-based join, so skill nodes can be added or removed
-    // later (setSkillsVisible) without disturbing existing elements.
+    // arrays via a key-based join, so switching views can swap the whole
+    // node/link set without disturbing unrelated elements.
     function updateSelections() {
       linkSel = linkLayer.selectAll("line")
         .data(links, linkKey)
         .join(
           function (enter) {
+            // Skill edges render identically to project edges (both are
+            // just "researcher connects to the active hub type") now that
+            // the two kinds are never shown at once — the old dashed/pink
+            // styling was only needed to tell them apart back when skills
+            // were an optional extra layer shown alongside projects.
             return enter.append("line")
-              .attr("stroke", function (d) { return d.kind === "skill" ? C.skillLink : C.link; })
-              .attr("stroke-dasharray", function (d) { return d.kind === "skill" ? "4,3" : null; })
+              .attr("stroke", C.link)
               .attr("stroke-width", 1.8);
           },
           function (update) { return update; },
@@ -551,19 +648,22 @@
             ng.append("circle")
               .attr("r", nodeRadius)
               .attr("fill", nodeColor)
-              .attr("stroke", C.labelStroke)
+              .attr("stroke", C.nodeStroke)
               .attr("stroke-width", 2);
 
             ng.append("text")
               .text(function (d) { return d.label; })
               .attr("text-anchor", "middle")
-              .attr("dy", function (d) { return d.type === "project" ? 43 : 35; })
+              // Scales with each node's own radius (rather than a fixed
+              // hub-vs-researcher split) so the now-smaller skill nodes
+              // don't leave an oversized gap between the node and its label.
+              .attr("dy", function (d) { return nodeRadius(d) + 16; })
               .attr("font-size", "11px")
               .attr("font-family", "var(--md-text-font, sans-serif)")
               .attr("fill", C.label)
               .attr("paint-order", "stroke")
               .attr("stroke", C.labelStroke)
-              .attr("stroke-width", 3)
+              .attr("stroke-width", 2)
               .attr("stroke-linejoin", "round")
               .call(wrapText, 90); // wrap long labels
 
@@ -602,11 +702,13 @@
     // ── Click-to-highlight ─────────────────────────────────────────────────────
     var selectedId = null;
 
-    // Map of project node id -> { item, header, body } DOM refs, populated by buildList()
+    // Map of hub node id (project id or skill id, whichever view is active)
+    // -> { item, header, body } DOM refs, populated by buildList()
     var listItemEls = {};
-    // Default (data) order of project ids, populated by buildList()
-    var projectOrder = [];
+    // Default (alphabetical) order of hub ids, populated by buildList()
+    var hubOrder = [];
     // Active modality filter chips (e.g. "EEG", "MEG", "3T MRI", "7T MRI", "PET-CT")
+    // — only meaningful in the Projects view.
     var activeModalities = new Set();
 
     function collapseAllListItems() {
@@ -630,14 +732,15 @@
       });
     }
 
-    // Reorders the list DOM so `topId` (a project id) is first, or restores the
-    // original data order when `topId` is null. List-click driven selection never
-    // calls this, so clicking inside the list never shuffles entries.
+    // Reorders the list DOM so `topId` (a hub id) is first, or restores the
+    // original alphabetical order when `topId` is null. List-click driven
+    // selection never calls this, so clicking inside the list never
+    // shuffles entries.
     function setListOrder(topId) {
       if (!listContainer) return;
       var order = topId
-        ? [topId].concat(projectOrder.filter(function (id) { return id !== topId; }))
-        : projectOrder.slice();
+        ? [topId].concat(hubOrder.filter(function (id) { return id !== topId; }))
+        : hubOrder.slice();
       order.forEach(function (id) {
         var el = listItemEls[id];
         if (el) listContainer.appendChild(el.item);
@@ -651,48 +754,52 @@
       collapseAllListItems();
       clearListDim();
       setListOrder(null);
-      hideProjectPopup();
+      hideCardPopup();
     }
 
-    // ── Fullscreen project popup ─────────────────────────────────────────────
-    // While fullscreen, the project list below the graph is hidden (fullscreen
-    // only shows the stage element and its descendants), so selecting a
-    // project has nowhere to show its card. This renders the same kind of
-    // card content directly inside the stage, pinned to the bottom-left.
-    var projectPopupEl = document.getElementById("graph-project-popup");
+    // ── Fullscreen card popup ─────────────────────────────────────────────────
+    // While fullscreen, the list below the graph is hidden (fullscreen only
+    // shows the stage element and its descendants), so selecting a hub node
+    // has nowhere to show its card. This renders the same kind of card
+    // content directly inside the stage, pinned to the bottom-left.
+    var cardPopupEl = document.getElementById("graph-card-popup");
 
-    function hideProjectPopup() {
-      if (!projectPopupEl) return;
-      projectPopupEl.classList.remove("is-visible");
-      projectPopupEl.innerHTML = "";
+    function hideCardPopup() {
+      if (!cardPopupEl) return;
+      cardPopupEl.classList.remove("is-visible");
+      cardPopupEl.innerHTML = "";
     }
 
-    function showProjectPopup(p) {
-      if (!projectPopupEl) return;
-
-      var contributors = links
+    // Researchers connected to a given hub node (project or skill id).
+    function contributorsFor(hubId) {
+      return links
         .filter(function (l) {
           var s = l.source.id !== undefined ? l.source.id : l.source;
           var t = l.target.id !== undefined ? l.target.id : l.target;
-          return s === p.id || t === p.id;
+          return s === hubId || t === hubId;
         })
         .map(function (l) {
           var s = l.source.id !== undefined ? l.source.id : l.source;
           var t = l.target.id !== undefined ? l.target.id : l.target;
-          var researcherId = s === p.id ? t : s;
+          var researcherId = s === hubId ? t : s;
           return nodes.find(function (n) { return n.id === researcherId; });
         })
         .filter(Boolean);
+    }
 
-      var contributorsHtml = contributors
+    // Project contributors list includes each researcher's own skill chips
+    // (clicking one jumps to the Skills view, see jumpToSkill below) — this
+    // is how skills are discoverable from inside a project card.
+    function projectContributorsHtml(contributors) {
+      return contributors
         .map(function (r) {
           var nameHtml = r.link
             ? '<a href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(r.label) + "</a>"
             : escapeHtml(r.label);
           var skillChips = (Array.isArray(r.skills) ? r.skills : [])
             .map(function (s) {
-              return '<a class="project-list-item__researcher-skill" href="01_skills/#' +
-                encodeURIComponent(s) + '">' + escapeHtml(s) + "</a>";
+              return '<a class="project-list-item__researcher-skill" href="#" data-skill="' +
+                escapeHtml(s) + '">' + escapeHtml(s) + "</a>";
             })
             .join("");
           var skillsHtml = skillChips
@@ -701,7 +808,23 @@
           return "<li>" + nameHtml + skillsHtml + "</li>";
         })
         .join("");
+    }
 
+    // Skill contributors list is just names/links — every researcher shown
+    // already definitionally has this skill, so repeating skill chips here
+    // would be redundant.
+    function skillContributorsHtml(contributors) {
+      return contributors
+        .map(function (r) {
+          var nameHtml = r.link
+            ? '<a href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(r.label) + "</a>"
+            : escapeHtml(r.label);
+          return "<li>" + nameHtml + "</li>";
+        })
+        .join("");
+    }
+
+    function projectCardHtml(p, contributors) {
       var statusClass = p.status === "Planning"
         ? "project-list-item__badge--planning"
         : p.status === "Completed"
@@ -718,42 +841,70 @@
           "</p>"
         : "";
 
-      projectPopupEl.innerHTML =
-        '<div class="graph-project-popup__header">' +
+      return {
+        headerHtml:
           '<span class="project-list-item__title">' + escapeHtml(p.label) + "</span>" +
           '<span class="project-list-item__modalities">' + modalitiesHtml + "</span>" +
-          '<span class="project-list-item__badge ' + statusClass + '">' + escapeHtml(p.status) + "</span>" +
-        "</div>" +
-        '<p class="project-list-item__description">' + linkifyText(p.description) + "</p>" +
-        linkHtml +
-        '<p class="project-list-item__contributors-label">Researchers:</p>' +
-        '<ul class="project-list-item__contributors">' + contributorsHtml + "</ul>";
+          '<span class="project-list-item__badge ' + statusClass + '">' + escapeHtml(p.status) + "</span>",
+        bodyHtml:
+          '<p class="project-list-item__description">' + linkifyText(p.description) + "</p>" +
+          linkHtml +
+          '<p class="project-list-item__contributors-label">Researchers:</p>' +
+          '<ul class="project-list-item__contributors">' + projectContributorsHtml(contributors) + "</ul>"
+      };
+    }
 
-      projectPopupEl.classList.add("is-visible");
+    function skillCardHtml(s, contributors) {
+      var descriptionHtml = s.description
+        ? linkifyText(s.description)
+        : "<em>No description yet.</em>";
+
+      return {
+        headerHtml: '<span class="project-list-item__title">' + escapeHtml(s.label) + "</span>",
+        bodyHtml:
+          '<p class="project-list-item__description">' + descriptionHtml + "</p>" +
+          '<p class="project-list-item__contributors-label">Researchers:</p>' +
+          '<ul class="project-list-item__contributors">' + skillContributorsHtml(contributors) + "</ul>"
+      };
+    }
+
+    function cardHtmlFor(d) {
+      var contributors = contributorsFor(d.id);
+      return d.type === "skill" ? skillCardHtml(d, contributors) : projectCardHtml(d, contributors);
+    }
+
+    function showCardPopup(d) {
+      if (!cardPopupEl) return;
+      var card = cardHtmlFor(d);
+      cardPopupEl.innerHTML =
+        '<div class="graph-card-popup__header">' + card.headerHtml + "</div>" +
+        card.bodyHtml;
+      cardPopupEl.classList.add("is-visible");
     }
 
     // Called on every fullscreen change (via fullscreenHooks, wired up in
     // init() — see there for why the indirection exists) and after every
-    // selection change, so entering/exiting fullscreen with a project
+    // selection change, so entering/exiting fullscreen with a hub node
     // already selected shows/hides the popup immediately either way.
-    function updateProjectPopupForFullscreen() {
+    function updateCardPopupForFullscreen() {
       var stageEl = document.getElementById("researcher-graph-stage");
       var isFullscreen = stageEl && (document.fullscreenElement || document.webkitFullscreenElement) === stageEl;
-      if (!isFullscreen) { hideProjectPopup(); return; }
+      if (!isFullscreen) { hideCardPopup(); return; }
 
       var selected = selectedId ? findNode(selectedId) : null;
-      if (selected && selected.type === "project") {
-        showProjectPopup(selected);
+      if (selected && selected.type === currentHubType()) {
+        showCardPopup(selected);
       } else {
-        hideProjectPopup();
+        hideCardPopup();
       }
     }
 
-    if (fullscreenHooks) fullscreenHooks.onChange = updateProjectPopupForFullscreen;
+    if (fullscreenHooks) fullscreenHooks.onChange = updateCardPopupForFullscreen;
 
-    // `opts.reorder`: when true (graph node clicks) and `d` is a project, the
-    // matching list item is moved to the top so it's visible without scrolling.
-    // List-item clicks pass no `opts`, so the list order never changes there.
+    // `opts.reorder`: when true (graph node clicks) and `d` is the active
+    // hub type, the matching list item is moved to the top so it's visible
+    // without scrolling. List-item clicks pass no `opts`, so the list order
+    // never changes there.
     function highlightNode(d, opts) {
       selectedId = d.id;
       var neighbors = new Set([d.id]);
@@ -772,141 +923,78 @@
         return (s === d.id || t === d.id) ? 1 : C.dim;
       });
 
-      // Projects related to the selection: the project itself when a project
-      // node is selected, or its directly-connected projects when a
-      // researcher or skill node is selected. Neighbors may also include
-      // skill or researcher nodes (not just projects) once the skill layer
-      // is visible, so filter explicitly by type instead of assuming.
-      var relatedProjectIds = new Set();
-      if (d.type === "project") {
-        relatedProjectIds.add(d.id);
+      // Hub nodes related to the selection: the hub itself when a hub node
+      // is selected, or its directly-connected hubs when a researcher node
+      // is selected.
+      var hubType = currentHubType();
+      var relatedHubIds = new Set();
+      if (d.type === hubType) {
+        relatedHubIds.add(d.id);
       } else {
         neighbors.forEach(function (id) {
           if (id === d.id) return;
           var n = findNode(id);
-          if (n && n.type === "project") relatedProjectIds.add(id);
+          if (n && n.type === hubType) relatedHubIds.add(id);
         });
       }
 
       collapseAllListItems();
       Object.keys(listItemEls).forEach(function (id) {
-        listItemEls[id].item.classList.toggle("rg-dim", !relatedProjectIds.has(id));
+        listItemEls[id].item.classList.toggle("rg-dim", !relatedHubIds.has(id));
       });
 
-      if (d.type === "project") {
+      if (d.type === hubType) {
         expandListItem(d.id);
         if (opts && opts.reorder) {
           setListOrder(d.id);
         }
       }
 
-      updateProjectPopupForFullscreen();
+      updateCardPopupForFullscreen();
     }
 
     svg.on("click", resetHighlight);
 
-    // Initial draw of links/nodes (researchers + projects only; skills are
-    // added by setSkillsVisible when the toggle is switched on).
-    updateSelections();
-
-    // ── Project list (below the graph) ──────────────────────────────────────────
+    // ── List (below the graph) ──────────────────────────────────────────────
     var listContainer = document.getElementById("project-list");
-    if (listContainer) {
-      buildList(listContainer);
-    }
 
     function buildList(container) {
       container.innerHTML = "";
       listItemEls = {};
-      projectOrder = [];
+      hubOrder = [];
 
-      var projects = nodes
-        .filter(function (d) { return d.type === "project"; })
+      var hubType = currentHubType();
+      var hubs = nodes
+        .filter(function (d) { return d.type === hubType; })
         .sort(function (a, b) { return a.label.localeCompare(b.label, undefined, { sensitivity: "base" }); });
 
-      projects.forEach(function (p) {
-        projectOrder.push(p.id);
+      hubs.forEach(function (d) {
+        hubOrder.push(d.id);
 
         var item = document.createElement("div");
         item.className = "project-list-item";
-        item.dataset.id = p.id;
+        item.dataset.id = d.id;
 
         var header = document.createElement("button");
         header.type = "button";
         header.className = "project-list-item__header";
         header.setAttribute("aria-expanded", "false");
 
-        var statusClass = p.status === "Planning"
-          ? "project-list-item__badge--planning"
-          : p.status === "Completed"
-          ? "project-list-item__badge--completed"
-          : "project-list-item__badge--active";
-
-        var modalitiesHtml = (Array.isArray(p.modalities) ? p.modalities : [])
-          .map(function (m) { return '<span class="project-list-item__modality">' + escapeHtml(m) + "</span>"; })
-          .join("");
-
-        header.innerHTML =
-          '<span class="project-list-item__title">' + escapeHtml(p.label) + "</span>" +
-          '<span class="project-list-item__modalities">' + modalitiesHtml + "</span>" +
-          '<span class="project-list-item__badge ' + statusClass + '">' + escapeHtml(p.status) + "</span>" +
-          '<span class="project-list-item__chevron" aria-hidden="true">\u203A</span>';
-
         var body = document.createElement("div");
         body.className = "project-list-item__body";
 
-        var contributors = links
-          .filter(function (l) {
-            var s = l.source.id !== undefined ? l.source.id : l.source;
-            var t = l.target.id !== undefined ? l.target.id : l.target;
-            return s === p.id || t === p.id;
-          })
-          .map(function (l) {
-            var s = l.source.id !== undefined ? l.source.id : l.source;
-            var t = l.target.id !== undefined ? l.target.id : l.target;
-            var researcherId = s === p.id ? t : s;
-            return nodes.find(function (n) { return n.id === researcherId; });
-          })
-          .filter(Boolean);
-
-        var contributorsHtml = contributors
-          .map(function (r) {
-            var nameHtml = r.link
-              ? '<a href="' + escapeHtml(r.link) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(r.label) + "</a>"
-              : escapeHtml(r.label);
-            var skillChips = (Array.isArray(r.skills) ? r.skills : [])
-              .map(function (s) {
-                return '<a class="project-list-item__researcher-skill" href="01_skills/#' +
-                  encodeURIComponent(s) + '">' + escapeHtml(s) + "</a>";
-              })
-              .join("");
-            var skillsHtml = skillChips
-              ? ' <span class="project-list-item__researcher-skills">' + skillChips + "</span>"
-              : "";
-            return "<li>" + nameHtml + skillsHtml + "</li>";
-          })
-          .join("");
-
-        var linkHtml = p.link
-          ? '<p class="project-list-item__contributors-label">' +
-              '<a class="project-list-item__link" href="' + escapeHtml(p.link) + '" target="_blank" rel="noopener noreferrer">Link to project page</a>' +
-            "</p>"
-          : "";
-
-        body.innerHTML =
-          '<p class="project-list-item__description">' + linkifyText(p.description) + "</p>" +
-          linkHtml +
-          '<p class="project-list-item__contributors-label">Researchers:</p>' +
-          '<ul class="project-list-item__contributors">' + contributorsHtml + "</ul>";
+        var card = cardHtmlFor(d);
+        header.innerHTML = card.headerHtml + '<span class="project-list-item__chevron" aria-hidden="true">\u203A</span>';
+        body.innerHTML = card.bodyHtml;
 
         item.appendChild(header);
         item.appendChild(body);
         container.appendChild(item);
 
-        listItemEls[p.id] = { item: item, header: header, body: body };
+        listItemEls[d.id] = { item: item, header: header, body: body };
 
         header.addEventListener("click", function () {
-          if (selectedId === p.id) { resetHighlight(); } else { highlightNode(p); }
+          if (selectedId === d.id) { resetHighlight(); } else { highlightNode(d); }
         });
       });
     }
@@ -917,11 +1005,11 @@
       });
     }
 
-    // Supports simple Markdown-style links in free-text CSV fields (e.g. the
-    // project "summary" column), so editors can write
+    // Supports simple Markdown-style links in free-text fields (project
+    // summaries, skill descriptions), so editors can write
     // "See [this link](https://example.com) for details." without needing
-    // to hand-write HTML in the CSV. Only http(s) URLs are linkified; any
-    // other text (including unmatched brackets) is escaped as plain text.
+    // to hand-write HTML. Only http(s) URLs are linkified; any other text
+    // (including unmatched brackets) is escaped as plain text.
     function linkifyText(str) {
       var text = String(str == null ? "" : str);
       var linkPattern = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
@@ -939,12 +1027,44 @@
       return html;
     }
 
+    // ── Skill chip clicks (inside project cards / popup) ─────────────────────
+    // Project cards list each contributor's skills as clickable chips. Since
+    // the Skills page no longer exists as a separate destination, clicking
+    // one switches the graph itself to the Skills view and highlights that
+    // skill node — event-delegated so it keeps working after list/popup
+    // content is regenerated.
+    function jumpToSkill(name) {
+      var targetId = "sk-" + slugify(name);
+      var target = skillNodes.find(function (n) { return n.id === targetId; }) ||
+        skillNodes.find(function (n) { return n.label.toLowerCase() === String(name).trim().toLowerCase(); });
+      if (!target) {
+        console.warn('[researcher-graph] No skill node found for "' + name + '".');
+        return;
+      }
+      switchView("skills");
+      highlightNode(target, { reorder: true });
+    }
+
+    function bindSkillChipDelegation(containerEl) {
+      if (!containerEl) return;
+      containerEl.addEventListener("click", function (event) {
+        var chip = event.target.closest(".project-list-item__researcher-skill");
+        if (!chip || !containerEl.contains(chip)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        jumpToSkill(chip.dataset.skill);
+      });
+    }
+
+    bindSkillChipDelegation(listContainer);
+    bindSkillChipDelegation(cardPopupEl);
+
     // ── Text filter ────────────────────────────────────────────────────────────
     var filterInput = document.getElementById("graph-filter");
 
     // Re-run whenever the query changes AND whenever the underlying node set
-    // changes (e.g. the "Show skills" toggle), so a query matching a skill
-    // name doesn't require retyping after turning skills on/off.
+    // changes (e.g. switching views), so a query matching a skill name
+    // doesn't require retyping after switching to the Skills view.
     function applyTextFilter() {
       if (!filterInput) return false;
       var q = filterInput.value.trim().toLowerCase();
@@ -986,7 +1106,7 @@
       };
     }
 
-    // ── Modality filter ─────────────────────────────────────────────────────────
+    // ── Modality filter (Projects view only) ───────────────────────────────────
     // Highlights projects (and their connected researchers) whose `modalities`
     // array contains every one of the currently active chips, both in the
     // graph and in the list below it. Matching is AND across selected chips
@@ -1010,24 +1130,11 @@
         if (matchedProjectIds.has(s)) matchedIds.add(t);
         if (matchedProjectIds.has(t)) matchedIds.add(s);
       });
-      // Extend to skill nodes attached to a matched researcher (skill links
-      // only ever connect a researcher to a skill, never a project, so this
-      // can't pull in unrelated projects).
-      links.forEach(function (l) {
-        if (l.kind !== "skill") return;
-        var s = l.source.id !== undefined ? l.source.id : l.source;
-        var t = l.target.id !== undefined ? l.target.id : l.target;
-        if (matchedIds.has(s)) matchedIds.add(t);
-        if (matchedIds.has(t)) matchedIds.add(s);
-      });
 
       nodeSel.style("opacity", function (n) { return matchedIds.has(n.id) ? 1 : C.dim; });
       linkSel.style("opacity", function (l) {
         var s = l.source.id !== undefined ? l.source.id : l.source;
         var t = l.target.id !== undefined ? l.target.id : l.target;
-        if (l.kind === "skill") {
-          return (matchedIds.has(s) || matchedIds.has(t)) ? 1 : C.dim;
-        }
         return (matchedProjectIds.has(s) || matchedProjectIds.has(t)) ? 1 : C.dim;
       });
 
@@ -1062,81 +1169,126 @@
       });
     }
 
-    // ── Skill nodes (optional layer) ─────────────────────────────────────────────
-    // Adds/removes the per-researcher skill nodes & links from the live
-    // simulation. Existing researcher/project node objects (and their x/y)
-    // are never touched, so toggling skills on/off doesn't reshuffle them.
-    function setSkillsVisible(visible) {
-      if (visible === skillsVisible) return;
-      skillsVisible = visible;
-
-      if (visible) {
-        skillNodesAll.forEach(function (n) { nodes.push(n); });
-        skillLinksAll.forEach(function (l) { links.push(l); });
-      } else {
-        var skillNodeIds = new Set(skillNodesAll.map(function (n) { return n.id; }));
-        nodes = nodes.filter(function (n) { return !skillNodeIds.has(n.id); });
-        links = links.filter(function (l) { return l.kind !== "skill"; });
+    function clearModalityFilter() {
+      if (!activeModalities.size) return;
+      activeModalities.clear();
+      if (modalityFilterEl) {
+        modalityFilterEl.querySelectorAll(".rg-modality-chip").forEach(function (btn) {
+          btn.classList.remove("is-active");
+          btn.setAttribute("aria-pressed", "false");
+        });
       }
+    }
+
+    // ── Legend / modality-filter chrome per view ─────────────────────────────
+    function updateViewChrome(view) {
+      var legendProjectsEl = document.getElementById("legend-projects");
+      var legendSkillEl = document.getElementById("legend-skill");
+      if (legendProjectsEl) legendProjectsEl.style.display = view === "skills" ? "none" : "";
+      if (legendSkillEl) legendSkillEl.style.display = view === "skills" ? "" : "none";
+      if (modalityFilterEl) modalityFilterEl.style.display = view === "skills" ? "none" : "";
+    }
+
+    // ── Projects/Skills view toggle ───────────────────────────────────────────
+    var viewToggleEl = document.getElementById("graph-view-toggle");
+    var viewToggleButtons = viewToggleEl ? viewToggleEl.querySelectorAll(".rg-view-toggle-btn") : [];
+
+    function updateToggleButtonsUI() {
+      viewToggleButtons.forEach(function (btn) {
+        var isActive = btn.dataset.view === currentView;
+        btn.classList.toggle("is-active", isActive);
+        btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+      });
+    }
+
+    // `alpha`: how much energy to reheat the simulation with. The very
+    // first draw uses the simulation's natural starting alpha (1, the same
+    // as a fresh d3.forceSimulation() would use on its own) so the initial
+    // layout gets the full, unhurried settling time it needs to untangle —
+    // reheating to a lower value here (as every later view switch does, to
+    // avoid a jarring full re-shuffle of nodes already in a decent spot)
+    // was cutting that settling time short and left the Projects view
+    // visibly more tangled than before.
+    function applyView(alpha) {
+      var researcherIds = researcherIdsForView(currentView);
+      var visibleResearchers = Object.keys(researcherNodeById)
+        .map(function (id) { return researcherNodeById[id]; })
+        .filter(function (r) { return researcherIds.has(r.id); });
+      var hubs = hubNodesForView(currentView);
+
+      placeHubNodesOnRing(hubs, hubLinksForView(currentView));
+
+      nodes = visibleResearchers.concat(hubs);
+      links = hubLinksForView(currentView);
 
       simulation.nodes(nodes);
       simulation.force("link").links(links);
-      simulation.alpha(0.6).restart();
+      simulation.alpha(alpha).restart();
+
       updateSelections();
+      buildList(listContainer);
+      updateViewChrome(currentView);
       resetHighlight();
+
       // Re-apply whichever filter is currently active against the new node
       // set (a search query takes priority over the modality chips, same as
       // when both would otherwise be driven by separate user actions).
-      if (!applyTextFilter() && activeModalities.size) {
+      if (!applyTextFilter() && currentView === "projects" && activeModalities.size) {
         applyModalityFilter();
       }
-
-      var legendSkillEl = document.getElementById("legend-skill");
-      if (legendSkillEl) legendSkillEl.style.display = visible ? "" : "none";
     }
 
-    var skillsToggleEl = document.getElementById("skills-toggle");
-    if (skillsToggleEl) {
-      skillsToggleEl.checked = false;
-      // Use .onchange (property) to avoid stacking listeners on re-render
-      skillsToggleEl.onchange = function () {
-        setSkillsVisible(skillsToggleEl.checked);
+    function switchView(view) {
+      if (view !== "projects" && view !== "skills") return;
+      if (view === currentView) return;
+      currentView = view;
+      if (view === "projects") clearModalityFilter();
+      updateToggleButtonsUI();
+      applyView(0.7);
+    }
+
+    viewToggleButtons.forEach(function (btn) {
+      btn.onclick = function () {
+        switchView(btn.dataset.view);
       };
-    }
+    });
+
+    // Initial draw: Projects view, which is also the module-level default.
+    updateToggleButtonsUI();
+    applyView(1);
 
     // ── Deep link: ?skill=<name> ─────────────────────────────────────────────────
-    // Lets other pages (e.g. the Skills page) link straight into the graph
-    // with a given skill node highlighted, turning the skill layer on first
-    // if it isn't already.
+    // Lets other pages link straight into the graph with a given skill node
+    // highlighted, switching to the Skills view first if needed.
     (function applySkillDeepLink() {
       var params = new URLSearchParams(window.location.search);
       var skillParam = params.get("skill");
       if (!skillParam) return;
-
-      if (!skillsVisible) {
-        setSkillsVisible(true);
-        if (skillsToggleEl) skillsToggleEl.checked = true;
-      }
-
-      var targetId = "sk-" + slugify(skillParam);
-      var target = findNode(targetId) || nodes.find(function (n) {
-        return n.type === "skill" && n.label.toLowerCase() === skillParam.trim().toLowerCase();
-      });
-
-      if (target) {
-        highlightNode(target, { reorder: true });
-      } else {
-        console.warn('[researcher-graph] No skill node found for "' + skillParam + '" (link from ?skill=).');
-      }
+      jumpToSkill(skillParam);
     })();
+
+    // Point on the line from `from` to `to`, offset `radius` px away from
+    // `from` toward `to` — i.e. where that line crosses `from`'s own node
+    // circle boundary, rather than `from`'s exact centre. Used so a link
+    // visually stops at each node's edge instead of running underneath it
+    // to the centre: with a dimmed (semi-transparent) selected/unselected
+    // node, a centre-to-centre line was visible straight through the
+    // node's fill, which read as a rendering glitch.
+    function pointAtNodeEdge(from, to, radius) {
+      var dx = to.x - from.x;
+      var dy = to.y - from.y;
+      var dist = Math.sqrt(dx * dx + dy * dy) || 1; // guard divide-by-zero for coincident nodes
+      var ratio = radius / dist;
+      return { x: from.x + dx * ratio, y: from.y + dy * ratio };
+    }
 
     // ── Tick ───────────────────────────────────────────────────────────────────
     simulation.on("tick", function () {
       linkSel
-        .attr("x1", function (d) { return d.source.x; })
-        .attr("y1", function (d) { return d.source.y; })
-        .attr("x2", function (d) { return d.target.x; })
-        .attr("y2", function (d) { return d.target.y; });
+        .attr("x1", function (d) { return pointAtNodeEdge(d.source, d.target, nodeRadius(d.source) + 1).x; })
+        .attr("y1", function (d) { return pointAtNodeEdge(d.source, d.target, nodeRadius(d.source) + 1).y; })
+        .attr("x2", function (d) { return pointAtNodeEdge(d.target, d.source, nodeRadius(d.target) + 1).x; })
+        .attr("y2", function (d) { return pointAtNodeEdge(d.target, d.source, nodeRadius(d.target) + 1).y; });
       nodeSel.attr("transform", function (d) {
         return "translate(" + d.x + "," + d.y + ")";
       });
