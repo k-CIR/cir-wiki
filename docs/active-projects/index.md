@@ -3,7 +3,7 @@ This page is under construction.
 
 It is being constructed to provide an overview of ongoing projects at CIR and the researchers involved. It is intended to be a resource for finding colleagues with similar research interests to facilitate collaboration, data sharing, and support in applying analysis methods.
 
-The graph is interactive together with the list of projects below - you can filter by imaging modality or search for a specific researcher or project. You can also click on a node to highlight it and its connections.
+The graph is interactive together with the list below it - you can filter by imaging modality or search for a specific researcher, project, or skill. You can also click on a node to highlight it and its connections. Use the **Projects / Skills** toggle above the graph to switch between a graph of projects and their researchers, or a graph of skills and the researchers who have them.
 
 ??? note "Add or edit a project"
     If you are familiar with github, you can suggest edits to this page by creating a pull request. The graph is constructed from two csv files in the `docs/active-projects` folder: `projects.csv` and `researchers.csv`. You can edit these files directly to add or update projects and researchers.
@@ -29,15 +29,17 @@ The graph is interactive together with the list of projects below - you can filt
     <input type="text" id="graph-filter" class="researcher-graph-filter" placeholder="Search/filter">
     <div class="researcher-graph-legend">
       <span><span class="rg-legend-dot rg-legend-dot--researcher"></span>Researcher</span>
-      <span><span class="rg-legend-dot rg-legend-dot--active"></span>Active project</span>
-      <span><span class="rg-legend-dot rg-legend-dot--planning"></span>Planning</span>
-      <span><span class="rg-legend-dot rg-legend-dot--completed"></span>Completed</span>
+      <span id="legend-projects" class="researcher-graph-legend__group">
+        <span><span class="rg-legend-dot rg-legend-dot--active"></span>Active project</span>
+        <span><span class="rg-legend-dot rg-legend-dot--planning"></span>Planning</span>
+        <span><span class="rg-legend-dot rg-legend-dot--completed"></span>Completed</span>
+      </span>
       <span id="legend-skill" style="display:none"><span class="rg-legend-dot rg-legend-dot--skill"></span>Skill</span>
     </div>
-    <label class="researcher-graph-skills-toggle">
-      <input type="checkbox" id="skills-toggle">
-      Show skills
-    </label>
+    <div class="researcher-graph-view-toggle" id="graph-view-toggle" role="group" aria-label="Graph view">
+      <button type="button" class="rg-view-toggle-btn is-active" data-view="projects" aria-pressed="true">Projects</button>
+      <button type="button" class="rg-view-toggle-btn" data-view="skills" aria-pressed="false">Skills</button>
+    </div>
   </div>
   <div class="researcher-graph-stage" id="researcher-graph-stage">
     <div id="modality-filter" class="researcher-graph-modalities">
@@ -54,7 +56,7 @@ The graph is interactive together with the list of projects below - you can filt
     <button type="button" id="graph-fullscreen-toggle" class="researcher-graph-fullscreen-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
       <span class="researcher-graph-fullscreen-btn__icon" aria-hidden="true">⛶</span>
     </button>
-    <div id="graph-project-popup" class="graph-project-popup"></div>
+    <div id="graph-card-popup" class="graph-card-popup"></div>
   </div>
 </div>
 
@@ -70,13 +72,9 @@ block and the applyTuning()/bindTuningControls() block in that file.
       <input type="range" id="tune-charge" min="-700" max="-50" step="10" value="-380">
       <span id="tune-charge-val" class="researcher-graph-tuning__val"></span>
     </label>
-    <label>Edge length (researcher–project)
+    <label>Edge length (researcher–hub)
       <input type="range" id="tune-link-distance" min="40" max="250" step="5" value="100">
       <span id="tune-link-distance-val" class="researcher-graph-tuning__val"></span>
-    </label>
-    <label>Edge length (skill links)
-      <input type="range" id="tune-skill-link-distance" min="60" max="350" step="5" value="120">
-      <span id="tune-skill-link-distance-val" class="researcher-graph-tuning__val"></span>
     </label>
     <label>Node spacing (collision radius)
       <input type="range" id="tune-collide" min="15" max="80" step="1" value="50">
@@ -85,14 +83,6 @@ block and the applyTuning()/bindTuningControls() block in that file.
     <label>Center tension
       <input type="range" id="tune-center-strength" min="0" max="0.3" step="0.01" value="0.05">
       <span id="tune-center-strength-val" class="researcher-graph-tuning__val"></span>
-    </label>
-    <label>Skill ring radius
-      <input type="range" id="tune-skill-ring-radius" min="120" max="500" step="10" value="300">
-      <span id="tune-skill-ring-radius-val" class="researcher-graph-tuning__val"></span>
-    </label>
-    <label>Skill ring strength
-      <input type="range" id="tune-skill-ring-strength" min="0" max="1" step="0.05" value="0.5">
-      <span id="tune-skill-ring-strength-val" class="researcher-graph-tuning__val"></span>
     </label>
   </div>
   <button type="button" id="tune-reset" class="researcher-graph-tuning__reset">Reset (reload page)</button>
