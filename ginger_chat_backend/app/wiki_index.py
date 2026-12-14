@@ -239,6 +239,29 @@ def discover_subtrees(docs_root: Path) -> list[tuple[str, str, str]]:
     return subtrees
 
 
+# Docs subtrees that must stay out of CIRI's search index even though they
+# are real, published wiki pages built normally by MkDocs (i.e. NOT handled
+# via `exclude_docs` in mkdocs.yml, and NOT using the `_`-prefix convention
+# that `discover_subtrees` already skips for query-planner routing — this is
+# a separate, explicit opt-out from indexing/retrieval content specifically).
+# Paths are relative to docs_root, POSIX-style (matching the shape
+# `discover_subtrees`/`_path_to_url` use); a path matches an entry here if it
+# equals it exactly or is nested under it. Add more entries as needed when a
+# folder should keep existing on the live site but stop being retrievable by
+# CIRI (e.g. superseded/legacy documentation kept only for historical links).
+IGNORED_INDEX_PREFIXES = {
+    "natmeg/_legacy",
+}
+
+
+def _is_ignored_index_path(path: Path, docs_root: Path) -> bool:
+    relative = path.relative_to(docs_root).as_posix()
+    return any(
+        relative == prefix or relative.startswith(f"{prefix}/")
+        for prefix in IGNORED_INDEX_PREFIXES
+    )
+
+
 def _tokenize(value: str) -> list[str]:
     normalized = value.replace("-", " ")
     return [token.lower() for token in TOKEN_PATTERN.findall(normalized)]
@@ -556,6 +579,9 @@ class WikiIndex:
         chunks: list[IndexedChunk] = []
 
         for path in sorted(docs_root.rglob("*.md")):
+            if _is_ignored_index_path(path, docs_root):
+                continue
+
             raw_text = path.read_text(encoding="utf-8")
             title = _extract_title(raw_text, path.stem)
             canonical_url = _extract_canonical_url(raw_text)

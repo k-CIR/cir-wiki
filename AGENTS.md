@@ -171,6 +171,27 @@ back to zero subtrees, if discovery fails for any reason) — check the app
 logs there first if subtree-scoped retrieval seems off after a docs/
 reorganization.
 
+## Excluding a real, published folder from CIRI's search index
+
+`ginger_chat_backend/app/wiki_index.py`'s `WikiIndex.build()` globs
+`docs_root.rglob("*.md")` directly — every Markdown file under `docs/`
+becomes retrievable content by default, regardless of `mkdocs.yml`'s
+`exclude_docs` (which only controls the MkDocs build output, not what
+Ginger's backend indexes) and regardless of the `_`-prefix convention
+(which only affects `discover_subtrees`'s query-planner routing, not
+indexing — see above).
+
+To keep a folder as a normal, published wiki page/section (built by
+MkDocs, present in `nav`, reachable by URL) while stopping CIRI from
+retrieving its content, add its path to `IGNORED_INDEX_PREFIXES` in
+`wiki_index.py` (relative to `docs_root`, POSIX-style, e.g.
+`"natmeg/_legacy"`). `WikiIndex.build()` skips any `.md` file whose path
+equals or is nested under an entry there, before chunking/tokenizing it —
+nothing else needs to change; no `exclude_docs` entry, no nav change, no
+`query_planner.py` change. This is currently used for
+`docs/natmeg/_legacy/` (superseded NatMEG documentation kept only for
+historical/in-page links, not meant to surface in chat answers).
+
 ## Switching the chat/planning model
 
 `GINGER_CHAT_AZURE_DEPLOYMENT` (answer generation, `llm.py`) and
