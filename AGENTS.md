@@ -7,6 +7,97 @@ the Ginger deploy workflow (which only copies `docs/*`). It is purely
 internal documentation — keep it that way; do not move or duplicate it
 under `docs/`.
 
+## CIRI architecture, local dev, and configuration
+
+`docs/04_ciri_chat.md` is the **user-facing** page describing CIRI (how to
+use it, what it can/can't do) — it intentionally does not contain the
+implementation details below. This section is the maintenance-facing
+counterpart; keep it current instead of expanding the wiki page when CIRI's
+internals change.
+
+**Frontend** (plain JS/CSS, no build step, injected via `mkdocs.yml`'s
+`extra_javascript`/`extra_css`):
+
+- `docs/javascripts/ginger-chat.js` — renders the chat panel, sends
+  `POST /api/chat` and `POST /api/feedback` requests, renders Markdown
+  answers with `marked`, forces `target="_blank" rel="noopener noreferrer"`
+  on every link inside a rendered answer, and shows the 👍/👎 feedback
+  controls plus the "Contribute to the wiki" nudge when `grounded` is
+  `false`. Its own built-in defaults (`enabled: isLocal`, where `isLocal`
+  checks for `localhost`/`127.0.0.1`, and `apiBaseUrl: "http://127.0.0.1:8000"`
+  when local) only apply when nothing overrides them.
+- `docs/javascripts/ginger-config.js` — loads **before** `ginger-chat.js` in
+  `mkdocs.yml` and sets `window.__GINGER_CHAT_CONFIG__` to `{ enabled: true,
+  apiBaseUrl: "<the real Azure backend URL>", assistantName: "CIRI" }`.
+  `ginger-chat.js` spreads this over its own defaults, so **on the live,
+  deployed site CIRI is enabled for every visitor**, not just on localhost —
+  the plain `isLocal` check in `ginger-chat.js` only describes behavior when
+  `ginger-config.js` is absent/stale (e.g. a stripped-down local checkout).
+  Don't describe CIRI as "local-dev-only" without accounting for this file.
+- Other supported runtime keys read from the same `window.__GINGER_CHAT_CONFIG__`
+  object: `assistantName`, `maxHistoryMessages`, `placeholder`, `welcomeMessage`.
+- `docs/assets/ginger-chat.css` — panel styling.
+
+**Backend** (FastAPI app in `ginger_chat_backend/app/`):
+
+- `main.py` — API routes, citation→Markdown-link rewriting
+  (`_cited_sources`), clarification-answer rendering, feedback logging.
+- `models.py` — request/response Pydantic models.
+- `llm.py` — builds the prompt from retrieved chunks and calls the answer
+  model; also does the crude "grounded" heuristic (a few hardcoded
+  not-grounded marker phrases checked in the lower-cased answer text).
+- `query_planner.py` — intent classification + subtree/clarification
+  routing (see below).
+- `wiki_index.py` — indexing and retrieval (see below and earlier sections).
+
+Endpoints: `GET /health`, `POST /api/chat`, `POST /api/feedback`, and
+`GET /api/feedback/download?token=...` (returns the accumulated
+`feedback.jsonl`; 503 if `GINGER_CHAT_DOWNLOAD_TOKEN` isn't set, 401 if the
+token doesn't match). The `sources` list is still returned in every
+`/api/chat` response payload even though `ginger-chat.js` no longer renders
+a separate "Sources" UI block for it — citations are inline Markdown links
+rewritten directly into the answer text instead.
+
+**Feedback log location:** `main.py` writes to `/home/ginger/feedback.jsonl`
+when `/home` exists (Azure App Service, the only path that persists across
+restarts/redeploys there), otherwise to
+`ginger_chat_backend/eval/feedback.jsonl` (local dev fallback). `open(...,
+"a")` creates the file automatically if missing — there's nothing to
+pre-create.
+
+**Running locally:**
+```bash
+cd ginger_chat_backend
+pip install -r requirements.txt
+uvicorn app.main:app --reload   # serves on http://127.0.0.1:8000 by default
+```
+Then `mkdocs serve` from the repo root and open the printed local URL — the
+chat button should appear automatically via `ginger-chat.js`'s `isLocal`
+default (no need for `ginger-config.js` locally).
+
+**Settings** (`ginger_chat_backend/app/config.py`, all read from
+environment variables / Azure App Service settings): `GINGER_CHAT_DOCS_ROOT`,
+`GINGER_CHAT_AZURE_API_KEY` (falls back to `CIR_AZURE_API`),
+`GINGER_CHAT_AZURE_ENDPOINT`, `GINGER_CHAT_AZURE_API_VERSION`,
+`GINGER_CHAT_AZURE_DEPLOYMENT`, `GINGER_CHAT_PLANNING_MODEL`,
+`GINGER_CHAT_ALLOWED_ORIGINS`, `GINGER_CHAT_RETRIEVAL_TOP_K`,
+`GINGER_CHAT_CHUNK_SIZE`, `GINGER_CHAT_CHUNK_OVERLAP`,
+`GINGER_CHAT_SOURCE_CHAR_LIMIT`, `GINGER_CHAT_SITE_BASE_URL`,
+`GINGER_CHAT_DOWNLOAD_TOKEN`. Separately, `ginger_chat_backend/eval/run_eval.py`
+(a standalone benchmark runner, not read by the app itself) reads
+`GINGER_CHAT_EVAL_BASE_URL` (or the older `ZIGGA_CHAT_EVAL_BASE_URL` name,
+kept only as a fallback) to know which backend to hit, defaulting to
+`http://127.0.0.1:8001`.
+
+**Validation checklist** after changing CIRI: (1) local MkDocs pages load
+the chat widget; (2) `POST /api/chat` returns answers and renders Markdown
+correctly; (3) inline citation links open the expected pages in a new tab;
+(4) clarification options render as links when available; (5) ungrounded
+answers show the contribution nudge; (6) 👍/👎 feedback creates entries in
+the feedback log at the path above; (7) the "conversations are logged"
+notice stays visible in the chat footer; (8) backend and frontend syntax
+checks still pass.
+
 ## CIRI-visible-but-hidden-from-wiki files (`_ciri_*.md`)
 
 CIRI (the wiki's chat assistant, `ginger_chat_backend/`) does **not** crawl
@@ -233,6 +324,113 @@ two CSVs, so non-technical editors can update it without touching code:
   researcher, and that edge is simply skipped.
 - `summary` supports basic `[link text](https://...)` Markdown-style links
   (parsed by `linkifyText()` in the JS); other text is rendered literally.
+
+### Manually arranging node start positions
+
+The force simulation (re-)settles the layout on every load, but a node can
+be given a specific starting position instead of the automatic ring (hubs)
+/ d3 default spiral (researchers) placement — e.g. after adding a new
+project, to put it somewhere sensible relative to its collaborators instead
+of wherever the algorithm happens to drop it. Likewise, the graph's initial
+zoom/pan can be tuned instead of left at its hand-tuned default.
+
+**All of this tuning lives in one small, separate config file:
+`docs/javascripts/researcher-graph-layout.js`.** It sets
+`window.__RESEARCHER_GRAPH_LAYOUT__` and is loaded *before*
+`researcher-graph.js` in `mkdocs.yml`'s `extra_javascript` — the same
+"config file loads first and sets a `window` global, the main script reads
+it" pattern `javascripts/ginger-config.js` already uses ahead of
+`javascripts/ginger-chat.js`. **This is the only file to edit after a
+layout pass — nothing in `researcher-graph.js` itself needs to change.**
+`researcher-graph.js` reads `window.__RESEARCHER_GRAPH_LAYOUT__` with a
+`|| {}` fallback, so a missing/not-yet-loaded config file degrades
+gracefully to plain ring/spiral placement and the default zoom, rather than
+breaking the graph.
+
+That config object has four properties, all keyed by node label (not id)
+where relevant:
+
+- `nudges` — a small `{ dx, dy }` touch-up on top of the automatic ring
+  placement, hub nodes (projects/skills) only. Use this for minor
+  adjustments to an already-reasonable ring position. Does **not** freeze
+  the node — the force simulation fully takes over from that starting
+  point, same as any node without a nudge.
+- `lockedPositions` — a full `{ dx, dy }` offset from canvas centre, for
+  *any* node (researcher, project, or skill), that **permanently fixes**
+  the node there (`n.fx`/`n.fy`, not just `n.x`/`n.y` — d3-force then never
+  moves it via simulated forces). This reproduces exactly what
+  dropping/pinning a node in the layout-editor tool shows. A site visitor
+  can still drag a locked node away themselves in their own view — the
+  existing drag handler releases `fx`/`fy` on drag end for every node
+  regardless of how it got its position.
+
+  An earlier version of this mechanism only set `n.x`/`n.y` (a starting
+  point the simulation was then free to drag elsewhere, like `nudges`
+  above) — that mismatch between "the tool pins permanently" and "the page
+  only seeds a starting point" was the direct cause of a manually arranged
+  layout visually not matching what the tool showed after export. If
+  `lockedPositions` nodes ever visibly drift away from their configured
+  `dx`/`dy` again, check that `applyLockedStartPosition()` in
+  `researcher-graph.js` still sets `fx`/`fy`, not just `x`/`y`.
+- `zoomScale` — initial zoom level (`1` = 100%).
+- `zoomPan` — an optional `{ dx, dy }` pixel pan on top of that scale.
+
+Don't hand-guess `lockedPositions`/`zoomScale`/`zoomPan` values. Instead use
+`tools/active-projects-graph-layout-editor.html` (a standalone dev tool, not
+part of the built site or referenced by `mkdocs.yml`) — open it directly in
+a browser (no server needed). **Every node type is draggable, researchers
+included** — the drag/pin handlers aren't hub-type-specific, so there is no
+separate step needed to make researcher nodes arrangeable. Drag any node to
+arrange it; dropping it pins it in place (amber outline); double-click a
+pinned node to release it back to the simulation. The tool also has its
+own zoom/pan (scroll to zoom, drag the empty background to pan — same
+`d3.zoom()` mechanism as the live graph) and tracks whatever view you leave
+it at. Click "Export locked positions" to get a ready-to-paste snippet
+(each pinned-node entry commented with its node type for readability)
+covering whichever nodes are currently pinned, plus the zoom/pan you left
+the view at — paste it directly over the matching `lockedPositions` /
+`zoomScale` / `zoomPan` properties in `researcher-graph-layout.js`.
+
+**The export is the *entire* file content, not a fragment to splice in by
+hand — replace `researcher-graph-layout.js`'s whole contents with it, don't
+try to merge it into the existing file.** This is deliberate: an earlier
+version only exported `lockedPositions`/`zoomScale`/`zoomPan` for manual
+splicing, which turned out error-prone in practice (pasting the fragment in
+twice without fully removing the old one, a misplaced brace, etc. all
+produce a `researcher-graph-layout.js` that throws a `SyntaxError` on load
+— and since `window.__RESEARCHER_GRAPH_LAYOUT__` then never gets assigned
+at all, the graph silently falls back to empty defaults, which looks
+exactly like "the page isn't respecting the config" with no obvious error
+on the page itself). If that ever happens again: open the browser's dev
+console on the live page first — a syntax error in this file logs there
+immediately and is the fastest way to confirm this is what's wrong.
+
+**Canvas width affects the result, so get it right before exporting.** The
+live graph sizes itself to its `.researcher-graph-wrapper` element's actual
+rendered width (`wrapper.clientWidth` in `researcher-graph.js`'s `init()`)
+— that's responsive, not a fixed number, and `dx`/`dy` are offsets from
+*that* width's centre. The tool mirrors this: it defaults to whatever
+horizontal space is available in your own browser window (not a hardcoded
+guess), so resizing the browser window to roughly match the live page gets
+close. For an exact match, measure `.researcher-graph-wrapper`'s real
+rendered width on the live `mkdocs serve` page (e.g. via browser dev
+tools), type it into the tool's "Canvas width" field, and click "Apply
+width" (this round-trips through a `?w=<px>` URL query param + reload, so
+the simulation restarts cleanly at that width) before arranging nodes and
+exporting.
+
+The tool's own `RESEARCHERS_CSV`/`PROJECTS_CSV` constants are an inlined
+**snapshot** of the real CSVs (loading a local CSV via `fetch("file://...")`
+is blocked by most browsers' CORS rules, so it can't just read the real
+files directly) — if `docs/active-projects/researchers.csv` or
+`projects.csv` have changed meaningfully since, paste their current
+contents into those two constants before using the tool, so the node set it
+shows actually matches the live graph. Its own
+`START_POSITION_NUDGES`/`LOCKED_START_POSITIONS`/`INITIAL_ZOOM_SCALE`/
+`INITIAL_ZOOM_PAN` constants should likewise be kept in sync with
+`researcher-graph-layout.js`'s `nudges`/`lockedPositions`/`zoomScale`/
+`zoomPan`, so a layout pass starts from whatever is already locked in
+rather than from scratch.
 
 ### Projects view vs. Skills view
 

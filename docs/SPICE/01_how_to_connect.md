@@ -99,7 +99,7 @@ The my-SPICE-keys command will show you a list of your keys and their expiration
 ## Using an IDE to connect to SPICE
 By far the easiest workflow for working on SPICE is to use an IDE (Integrated Development Environment) that can connect to SPICE via SSH. For example, to use Visual Studio Code:
 
-1. Install [Visual Studio Code](https://code.visualstudio.com/) and the extension: Remote - SSH.
+1. Install [Visual Studio Code](https://code.visualstudio.com/){target="_blank"} and the extension: Remote - SSH.
 
 ![VScode-extensions]({{ picture_path }}/vscode_extensions.png){ width="500" }
 /// caption
@@ -122,11 +122,11 @@ Add new remote in the remote explorer tab.
 You are now connected to SPICE and can open folders, files and run code on the server. Open a terminal by going to Terminal -> New Terminal or open a folder by going to File -> Open Folder. You can specify a SSH key to use for the connection by editing your SSH configuration file, that way you won't have to enter your password and authentication code every time you connect.
 
 ## Remote desktop access
-If you need a point-and-click interface you can access a remote desktop by logging in at https://compute.kcir.se/spice in your browser. On first login it may take a moment to load the desktop, be patient. Note, your first connection to SPICE **must** be made over SSH in the terminal for setting up your TOTP and changing your password. In firefox and chrome, press F11 to enter full screen mode for a better experience.
+If you need a point-and-click interface you can access a remote desktop by logging in at [https://compute.kcir.se/spice](https://compute.kcir.se/spice){target="_blank"} in your browser. On first login it may take a moment to load the desktop, be patient. Note, your first connection to SPICE **must** be made over SSH in the terminal for setting up your TOTP and changing your password.
 
 ![My SPICE Keys]({{ picture_path }}/guac-login.png){ width="600" }
 /// caption
-The login screen on [compute.kcir.se/spice](https://compute.kcir.se/spice).
+The login screen on [compute.kcir.se/spice](https://compute.kcir.se/spice){target="_blank"}.
 ///
 
 The first time you connect to the remote desktop, you will be prompted to select a default file manager, we recommend the faster more lightweight _Thunar_ file manager.
@@ -136,5 +136,14 @@ The first time you connect to the remote desktop, you will be prompted to select
 The first time you navigate on the remote desktop you will be prompted to select a default file manager. We recommend the faster more lightweight Thunar file manager.
 ///
 
+On each new session, the server generates a token, part of which gets embedded in the browser URL, making it look something like: `https://compute.kcir.se/spice/#/client/MQRjAG65c3Fd` for your session. If you try to connect to this specific URL later, the token will have expired and you will be refused access. Always access the remote desktop via the main URL: https://compute.kcir.se/spice and log in with your username and password+TOTP from there.
+
+To be on the extra safe side, when you are done with your remote desktop session, log out both from the server AND browser session. If not, your browser may remember your session in the background for up to one hour.
+
+![My SPICE Keys]({{ picture_path }}/logout-guac.png){ width="800" }
+/// caption
+Click your name, top left, to log out from the server, and then click the "Logout" button to log out from the browser session.
+///
+
 ## Change password/TOTP
-Logged in to SPICE, you can change your password interactively with the command `passwd`. This does **not** change your TOTP, but you can reset your TOTP by running the command `sudo totp-ssh-enroll`. This will generate a new QR code that you can scan with your authenticator app to set up a new TOTP.
+Logged in to SPICE, you can change your password interactively with the command `passwd` in the terminal. This does **not** change your TOTP. To reset your TOTP secret, you must contact an admin.
