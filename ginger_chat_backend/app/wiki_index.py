@@ -454,7 +454,16 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
     researcher_skills: dict[str, list[str]] = {}
     researcher_links: dict[str, str] = {}
     researcher_projects: dict[str, list[str]] = defaultdict(list)
+    # Keyed case-insensitively (lower-cased skill name), like
+    # `researcher-graph.js`'s `skillKey = skillName.toLowerCase()`, so that
+    # inconsistent casing across rows in researchers.csv (e.g. "Git" vs.
+    # "git") groups into one skill instead of silently splitting the
+    # researcher list across two near-duplicate skills. `skill_display_names`
+    # records the first-seen original casing to use as the canonical label,
+    # matching the graph's "first occurrence wins" labelling for the same
+    # skill node.
     skill_researchers: dict[str, list[str]] = defaultdict(list)
+    skill_display_names: dict[str, str] = {}
 
     for row in researcher_rows:
         name = (row.get("name") or "").strip()
@@ -464,7 +473,9 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
         researcher_skills[name] = skills
         researcher_links[name] = (row.get("link") or "").strip()
         for skill in skills:
-            skill_researchers[skill].append(name)
+            skill_key = skill.lower()
+            skill_display_names.setdefault(skill_key, skill)
+            skill_researchers[skill_key].append(name)
 
     projects: list[dict[str, object]] = []
     for row in project_rows:
@@ -507,11 +518,12 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
     if skill_researchers:
         lines.append("## Skills to researchers")
         lines.append("")
-        for skill in sorted(skill_researchers):
-            names = skill_researchers[skill]
+        for skill_key in sorted(skill_researchers):
+            skill = skill_display_names[skill_key]
+            names = skill_researchers[skill_key]
             joined_names = ", ".join(names)
             lines.append(f"### {skill}")
-            description = skill_descriptions.get(skill.lower())
+            description = skill_descriptions.get(skill_key)
             if description:
                 lines.append(f"Description: {description}")
             # Several equivalent phrasings of the same fact, on purpose: the
