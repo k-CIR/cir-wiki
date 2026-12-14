@@ -7,6 +7,97 @@ the Ginger deploy workflow (which only copies `docs/*`). It is purely
 internal documentation — keep it that way; do not move or duplicate it
 under `docs/`.
 
+## CIRI architecture, local dev, and configuration
+
+`docs/04_ciri_chat.md` is the **user-facing** page describing CIRI (how to
+use it, what it can/can't do) — it intentionally does not contain the
+implementation details below. This section is the maintenance-facing
+counterpart; keep it current instead of expanding the wiki page when CIRI's
+internals change.
+
+**Frontend** (plain JS/CSS, no build step, injected via `mkdocs.yml`'s
+`extra_javascript`/`extra_css`):
+
+- `docs/javascripts/ginger-chat.js` — renders the chat panel, sends
+  `POST /api/chat` and `POST /api/feedback` requests, renders Markdown
+  answers with `marked`, forces `target="_blank" rel="noopener noreferrer"`
+  on every link inside a rendered answer, and shows the 👍/👎 feedback
+  controls plus the "Contribute to the wiki" nudge when `grounded` is
+  `false`. Its own built-in defaults (`enabled: isLocal`, where `isLocal`
+  checks for `localhost`/`127.0.0.1`, and `apiBaseUrl: "http://127.0.0.1:8000"`
+  when local) only apply when nothing overrides them.
+- `docs/javascripts/ginger-config.js` — loads **before** `ginger-chat.js` in
+  `mkdocs.yml` and sets `window.__GINGER_CHAT_CONFIG__` to `{ enabled: true,
+  apiBaseUrl: "<the real Azure backend URL>", assistantName: "CIRI" }`.
+  `ginger-chat.js` spreads this over its own defaults, so **on the live,
+  deployed site CIRI is enabled for every visitor**, not just on localhost —
+  the plain `isLocal` check in `ginger-chat.js` only describes behavior when
+  `ginger-config.js` is absent/stale (e.g. a stripped-down local checkout).
+  Don't describe CIRI as "local-dev-only" without accounting for this file.
+- Other supported runtime keys read from the same `window.__GINGER_CHAT_CONFIG__`
+  object: `assistantName`, `maxHistoryMessages`, `placeholder`, `welcomeMessage`.
+- `docs/assets/ginger-chat.css` — panel styling.
+
+**Backend** (FastAPI app in `ginger_chat_backend/app/`):
+
+- `main.py` — API routes, citation→Markdown-link rewriting
+  (`_cited_sources`), clarification-answer rendering, feedback logging.
+- `models.py` — request/response Pydantic models.
+- `llm.py` — builds the prompt from retrieved chunks and calls the answer
+  model; also does the crude "grounded" heuristic (a few hardcoded
+  not-grounded marker phrases checked in the lower-cased answer text).
+- `query_planner.py` — intent classification + subtree/clarification
+  routing (see below).
+- `wiki_index.py` — indexing and retrieval (see below and earlier sections).
+
+Endpoints: `GET /health`, `POST /api/chat`, `POST /api/feedback`, and
+`GET /api/feedback/download?token=...` (returns the accumulated
+`feedback.jsonl`; 503 if `GINGER_CHAT_DOWNLOAD_TOKEN` isn't set, 401 if the
+token doesn't match). The `sources` list is still returned in every
+`/api/chat` response payload even though `ginger-chat.js` no longer renders
+a separate "Sources" UI block for it — citations are inline Markdown links
+rewritten directly into the answer text instead.
+
+**Feedback log location:** `main.py` writes to `/home/ginger/feedback.jsonl`
+when `/home` exists (Azure App Service, the only path that persists across
+restarts/redeploys there), otherwise to
+`ginger_chat_backend/eval/feedback.jsonl` (local dev fallback). `open(...,
+"a")` creates the file automatically if missing — there's nothing to
+pre-create.
+
+**Running locally:**
+```bash
+cd ginger_chat_backend
+pip install -r requirements.txt
+uvicorn app.main:app --reload   # serves on http://127.0.0.1:8000 by default
+```
+Then `mkdocs serve` from the repo root and open the printed local URL — the
+chat button should appear automatically via `ginger-chat.js`'s `isLocal`
+default (no need for `ginger-config.js` locally).
+
+**Settings** (`ginger_chat_backend/app/config.py`, all read from
+environment variables / Azure App Service settings): `GINGER_CHAT_DOCS_ROOT`,
+`GINGER_CHAT_AZURE_API_KEY` (falls back to `CIR_AZURE_API`),
+`GINGER_CHAT_AZURE_ENDPOINT`, `GINGER_CHAT_AZURE_API_VERSION`,
+`GINGER_CHAT_AZURE_DEPLOYMENT`, `GINGER_CHAT_PLANNING_MODEL`,
+`GINGER_CHAT_ALLOWED_ORIGINS`, `GINGER_CHAT_RETRIEVAL_TOP_K`,
+`GINGER_CHAT_CHUNK_SIZE`, `GINGER_CHAT_CHUNK_OVERLAP`,
+`GINGER_CHAT_SOURCE_CHAR_LIMIT`, `GINGER_CHAT_SITE_BASE_URL`,
+`GINGER_CHAT_DOWNLOAD_TOKEN`. Separately, `ginger_chat_backend/eval/run_eval.py`
+(a standalone benchmark runner, not read by the app itself) reads
+`GINGER_CHAT_EVAL_BASE_URL` (or the older `ZIGGA_CHAT_EVAL_BASE_URL` name,
+kept only as a fallback) to know which backend to hit, defaulting to
+`http://127.0.0.1:8001`.
+
+**Validation checklist** after changing CIRI: (1) local MkDocs pages load
+the chat widget; (2) `POST /api/chat` returns answers and renders Markdown
+correctly; (3) inline citation links open the expected pages in a new tab;
+(4) clarification options render as links when available; (5) ungrounded
+answers show the contribution nudge; (6) 👍/👎 feedback creates entries in
+the feedback log at the path above; (7) the "conversations are logged"
+notice stays visible in the chat footer; (8) backend and frontend syntax
+checks still pass.
+
 ## CIRI-visible-but-hidden-from-wiki files (`_ciri_*.md`)
 
 CIRI (the wiki's chat assistant, `ginger_chat_backend/`) does **not** crawl

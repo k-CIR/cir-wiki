@@ -381,24 +381,39 @@
 }
 
 .ginger-chat__feedback-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 0;
     background: transparent;
+    /* `--md-default-fg-color--light` is redefined by MkDocs Material for both
+       the default (light) and slate (dark) color schemes, so the idle icon
+       keeps solid contrast against the message bubble in either mode without
+       needing a separate dark-mode override here. */
+    color: var(--md-default-fg-color--light);
     cursor: pointer;
-    font-size: 0.85rem;
     line-height: 1;
-    padding: 0.15rem 0.2rem;
+    padding: 0.2rem;
     border-radius: 4px;
-    opacity: 0.45;
-    transition: opacity 0.15s, background 0.15s;
+    transition: color 0.15s, background 0.15s;
 }
 
 .ginger-chat__feedback-btn:hover {
-    opacity: 1;
+    color: var(--md-default-fg-color);
     background: var(--md-default-fg-color--lightest);
 }
 
 .ginger-chat__feedback-btn--active {
-    opacity: 1;
+    color: var(--md-accent-fg-color);
+}
+
+.ginger-chat__feedback-icon {
+    width: 0.95rem;
+    height: 0.95rem;
+    display: block;
+    /* The SVG's own path has no fill attribute, so it takes this currentColor
+       value from the button's `color` above — flat icon, theme-aware color. */
+    fill: currentColor;
 }
 
 .ginger-chat__feedback-form {
