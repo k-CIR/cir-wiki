@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import logging
 import math
 import re
@@ -238,6 +239,29 @@ def discover_subtrees(docs_root: Path) -> list[tuple[str, str, str]]:
     return subtrees
 
 
+# Docs subtrees that must stay out of CIRI's search index even though they
+# are real, published wiki pages built normally by MkDocs (i.e. NOT handled
+# via `exclude_docs` in mkdocs.yml, and NOT using the `_`-prefix convention
+# that `discover_subtrees` already skips for query-planner routing — this is
+# a separate, explicit opt-out from indexing/retrieval content specifically).
+# Paths are relative to docs_root, POSIX-style (matching the shape
+# `discover_subtrees`/`_path_to_url` use); a path matches an entry here if it
+# equals it exactly or is nested under it. Add more entries as needed when a
+# folder should keep existing on the live site but stop being retrievable by
+# CIRI (e.g. superseded/legacy documentation kept only for historical links).
+IGNORED_INDEX_PREFIXES = {
+    "natmeg/_legacy",
+}
+
+
+def _is_ignored_index_path(path: Path, docs_root: Path) -> bool:
+    relative = path.relative_to(docs_root).as_posix()
+    return any(
+        relative == prefix or relative.startswith(f"{prefix}/")
+        for prefix in IGNORED_INDEX_PREFIXES
+    )
+
+
 def _tokenize(value: str) -> list[str]:
     normalized = value.replace("-", " ")
     return [token.lower() for token in TOKEN_PATTERN.findall(normalized)]
@@ -379,6 +403,40 @@ def _read_csv_rows(path: Path) -> list[dict[str, str]]:
         return [dict(row) for row in csv.DictReader(handle)]
 
 
+def _read_skill_descriptions(path: Path) -> dict[str, str]:
+    """Reads docs/active-projects/skills.json — the same file
+    researcher-graph.js fetches at runtime to populate skill cards in the
+    graph's Skills view — and returns a lower-cased name -> description map.
+
+    This is the only place these descriptions exist as prose (the CSVs only
+    ever say *who* has a skill, not what it is), so folding them in here is
+    what lets `_render_active_projects_markdown()` answer "what is X"
+    questions in addition to "who knows X" ones. Returns {} if the file is
+    missing or malformed rather than raising, matching `_read_csv_rows`'s
+    tolerance for an absent/incomplete active-projects data set.
+    """
+
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.exception("Failed to parse skills.json at %s", path)
+        return {}
+
+    descriptions: dict[str, str] = {}
+    if not isinstance(data, list):
+        return descriptions
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()
+        description = str(entry.get("description") or "").strip()
+        if name and description:
+            descriptions[name.lower()] = description
+    return descriptions
+
+
 def _render_active_projects_markdown(docs_root: Path) -> str | None:
     """Regenerates the researcher/skill/project directory straight from the
     live CSVs so it can never drift out of sync with the Active Projects
@@ -389,13 +447,23 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
     base = docs_root / "active-projects"
     researcher_rows = _read_csv_rows(base / "researchers.csv")
     project_rows = _read_csv_rows(base / "projects.csv")
+    skill_descriptions = _read_skill_descriptions(base / "skills.json")
     if not researcher_rows and not project_rows:
         return None
 
     researcher_skills: dict[str, list[str]] = {}
     researcher_links: dict[str, str] = {}
     researcher_projects: dict[str, list[str]] = defaultdict(list)
+    # Keyed case-insensitively (lower-cased skill name), like
+    # `researcher-graph.js`'s `skillKey = skillName.toLowerCase()`, so that
+    # inconsistent casing across rows in researchers.csv (e.g. "Git" vs.
+    # "git") groups into one skill instead of silently splitting the
+    # researcher list across two near-duplicate skills. `skill_display_names`
+    # records the first-seen original casing to use as the canonical label,
+    # matching the graph's "first occurrence wins" labelling for the same
+    # skill node.
     skill_researchers: dict[str, list[str]] = defaultdict(list)
+    skill_display_names: dict[str, str] = {}
 
     for row in researcher_rows:
         name = (row.get("name") or "").strip()
@@ -405,7 +473,9 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
         researcher_skills[name] = skills
         researcher_links[name] = (row.get("link") or "").strip()
         for skill in skills:
-            skill_researchers[skill].append(name)
+            skill_key = skill.lower()
+            skill_display_names.setdefault(skill_key, skill)
+            skill_researchers[skill_key].append(name)
 
     projects: list[dict[str, object]] = []
     for row in project_rows:
@@ -448,10 +518,14 @@ def _render_active_projects_markdown(docs_root: Path) -> str | None:
     if skill_researchers:
         lines.append("## Skills to researchers")
         lines.append("")
-        for skill in sorted(skill_researchers):
-            names = skill_researchers[skill]
+        for skill_key in sorted(skill_researchers):
+            skill = skill_display_names[skill_key]
+            names = skill_researchers[skill_key]
             joined_names = ", ".join(names)
             lines.append(f"### {skill}")
+            description = skill_descriptions.get(skill_key)
+            if description:
+                lines.append(f"Description: {description}")
             # Several equivalent phrasings of the same fact, on purpose: the
             # retriever below is a plain keyword/TF-IDF search with no
             # synonym handling, so a question like "who knows BIDS?" only
@@ -517,6 +591,9 @@ class WikiIndex:
         chunks: list[IndexedChunk] = []
 
         for path in sorted(docs_root.rglob("*.md")):
+            if _is_ignored_index_path(path, docs_root):
+                continue
+
             raw_text = path.read_text(encoding="utf-8")
             title = _extract_title(raw_text, path.stem)
             canonical_url = _extract_canonical_url(raw_text)

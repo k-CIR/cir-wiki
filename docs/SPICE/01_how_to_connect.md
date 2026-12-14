@@ -2,18 +2,9 @@
 title: How to connect
 ---
 
+On your first connection to SPICE you will be prompted to set up TOTP (Time-based One-Time Password) for two-factor authentication and immidiately change your password. See the [New user guide](02_new_user.md) for detailed instructions on how to do this.
+
 If you already have a user account on SPICE and received access to a new project, you need to log out and back in <br>again with: `pkill -u yourusername` for your permissions to be updated.
-
-!!! note "KI network"
-    During Q4 2026, the SPICE server is being updated to provide access to external users. That is, research partners and collaborators not neccesarily located at KI.
-
-    **Until further notice, during the transition period, being connected to the KI network is still required.**
-
-    That means either a wired connection at KI campus or connected to the VPN on a [KI Karyon client](https://staff.ki.se/tools-and-support/it-and-telephony/order-it-and-telephony-services/ki-client-karyon-your-standard-computer-at-ki).
-
-    No, just being connected to the "KI-Staff" wi-fi is not enough.
-
-On your first connection to SPICE you will be prompted to change your password and set up TOTP (Time-based One-Time Password) for two-factor authentication. See the [New user guide](02_new_user.md) for detailed instructions on how to do this.
 
 ## Terminal access
 Open a terminal (Linux/macOS) or Command Prompt (Windows):material-help-circle-outline:{ .hint title="Press ⊞ + R on your keyboard, type cmd and press Enter to open" }
@@ -28,7 +19,7 @@ Make your life easier by setting up SSH key access to SPICE. This way you won't 
 It's called a key-pair, but really you can think of it as a lock (public key) and a key (private key). You generate a key pair, put the lock (public key) on the service you want to access and keep the key (private key) on your local machine. When you connect, the server checks if you have the right key to unlock the lock.
 
 !!! warning "SSH key security"
-    An SSH key-pair provide the same access to SPICE as your username and password+TOTP, so keep your private key (file) secure and do not share it with anyone. The key is saved on your local machine, make sure it is at least as secure as you need your access to SPICE to be.
+    An SSH key-pair provide the same access to SPICE as your username and password+TOTP, so keep your private key (file) secure and do not share it with anyone. The key is saved on your local machine, make sure it is at least as secure as you need your access to SPICE (and data on SPICE) to be.
 
 First, generate an SSH key pair on your local machine by running this command, with your email address, in your terminal:
 
@@ -36,9 +27,28 @@ First, generate an SSH key pair on your local machine by running this command, w
   ssh-keygen -t ed25519 -C "youremail@mail.com"
   ```
 
-You will be prompted to enter a file in which to save the key. You can press enter to accept the default location, but should pay attention to where on your local machine the key will be saved. You will also be prompted to enter a passphrase, which is optional and defeats the purpose of setting up SSH keys without password. Simply press enter to continue without a passphrase.
+You will be prompted to enter a file in which to save the key. You can press enter to accept the default location, but should pay attention to where on your local machine the key will be saved. If you are already using the default location and file name for keys (e.g. for github), be careful to avoid overwriting an existing key.
 
-Your computer runs an SSH agent in the background that keep tracks of your keys. Add your new key to the SSH agent by running this command:
+??? warning "~/.ssh/id_ed25519 already exists - Overwrite?"
+
+    If you have created other SSH keys on your machine (e.g. for github or accessing other servers) you may already have a key-pair with the standard name `id_ed25519` and `id_ed25519.pub`. You will then encounter a warning that says:
+
+        /home/you/.ssh/id_ed25519 already exists.
+        Overwrite (y/n)?
+
+    In this case, you can either overwrite the existing key-pair (not recommended) or save the new key-pair with a different name, e.g. `id_ed25519_spice` and `id_ed25519_spice.pub`. To keep track of which key is used for which service, use a descriptive name for the key-pair. Create a config file for your SSH client to tell it which key to use for SPICE. Create a file called `config` (no file extension, edit in any text editor) in the same folder as your keys and add the following lines, replacing the placeholder with your username and `id_ed25519_spice` with the name of your key-pair:
+
+        Host yourusername-SPICE
+            HostName compute.kcir.se
+            User yourusername
+            IdentityFile ~/.ssh/id_ed25519_spice
+            IdentitiesOnly yes
+
+    With this config file in place, you connect to SPICE with the command `ssh yourusername-SPICE` instead of `ssh yourusername@compute.kcir.se`. You can include as many `Host` entries in the config file as you want, for example if you have multiple key-pairs for different services. This way you explicitly tell your SSH client which key to use for which service instead of it trying all keys in your SSH agent until it finds one that works.
+
+You will be prompted to enter a passphrase, which is optional and defeats the purpose of setting up SSH keys in this context. Simply press enter to continue without a passphrase.
+
+Your computer runs an SSH agent in the background that keep tracks of your keys. Add your new key to the SSH agent by running this command (assuming the default file name `id_ed25519`):
 
 /// tab | Windows
 in git bash:
@@ -64,23 +74,6 @@ ssh-add ~/.ssh/id_ed25519
 ```
 ///
 
-??? warning "~/.ssh/id_ed25519 already exists - Overwrite?"
-
-    If you have created other SSH keys on your machine (e.g. for github or accessing other servers) you may already have a key-pair with the standard name `id_ed25519` and `id_ed25519.pub`. You will then encounter a warning that says:
-
-        /home/you/.ssh/id_ed25519 already exists.
-        Overwrite (y/n)?
-
-    In this case, you can either overwrite the existing key-pair (not recommended) or save the new key-pair with a different name, e.g. `id_ed25519_spice` and `id_ed25519_spice.pub`. To keep track of which key is used for which service, use a descriptive name for the key-pair. Create a config file for your SSH client to tell it which key to use for SPICE. Create a file called `config` (no file extension, edit in any text editor) in the same folder as your keys and add the following lines, replacing the placeholder with your username and `id_ed25519_spice` with the name of your key-pair:
-
-        Host yourusername-SPICE
-            HostName compute.kcir.se
-            User yourusername
-            IdentityFile ~/.ssh/id_ed25519_spice
-            IdentitiesOnly yes
-
-    With this config file in place, you connect to SPICE with the command `ssh yourusername-SPICE` instead of `ssh yourusername@compute.kcir.se`. You can include as many `Host` entries in the config file as you want, for example if you have multiple key-pairs for different services. This way you explicitly tell your SSH client which key to use for which service instead of it trying all keys in your SSH agent until it finds one that works.
-
 Go to the file where the key was saved (default is `~\.ssh\`) and open the file `id_ed25519.pub` with a text editor. This is the public part of your SSH key-pair, your private, top-secret, key will be in the file `id_ed25519`. Copy the entire contents of the public `id_ed25519.pub` file to your clipboard.
 
 In a terminal, logged in to SPICE, run the command:
@@ -103,23 +96,40 @@ Each user can have up to 3 keys simultaneous keys, i.e. access SPICE via SSH fro
 The my-SPICE-keys command will show you a list of your keys and their expiration date. Here the user *cirtest3* has 1 key that expire 2027-09-27. 
 ///
 
-## Remote desktop access
-Before the proccess of opening SPICE to external users is completed remote desktop has to be accessed via a remote SSH tunnel you set up yourself. To open the tunnel, open a terminal **on your local machine** and run this command, replacing `yourusername` with your SPICE username:
+## Using an IDE to connect to SPICE
+By far the easiest workflow for working on SPICE is to use an IDE (Integrated Development Environment) that can connect to SPICE via SSH. For example, to use Visual Studio Code:
 
-    ssh -L 8443:127.0.0.1:443 yourusername@193.10.16.5
+1. Install [Visual Studio Code](https://code.visualstudio.com/) and the extension: Remote - SSH.
 
-Once logged in, go to [https://localhost:8443/spice/](https://localhost:8443/spice/) in your local browser and log in to the remote desktop with your SPICE credentials.
-
-![My SPICE Keys]({{ picture_path }}/SSL_cert.png){ width="600" }
+![VScode-extensions]({{ picture_path }}/vscode_extensions.png){ width="500" }
 /// caption
-Your browser will warn you that you are serving yourself a page, and it doesn't know who you are. You'll have to convince it you trust yourself.
+Navigate to the extensions tab in VS Code, search for and install the extension "Remote-SSH".
 ///
 
-On first connection your browser may complain about the security certificate of the SPICE server. This is because the certificate is self-signed and not issued by a trusted certificate authority. You can safely ignore this warning and proceed to the remote desktop, find the button saying "continue anyway" or similar. Sometimes this option hides behind an "Advanced" button or "Learn more.." depending on your browser.
+2. You can now go to the Remote Explorer tab in VS Code and add a "new remote".
 
-Once the migration of SPICE is complete, you will be able to access the remote desktop directly via https://spice.kcir.se without having to set up a tunnel. Before this can be done, every active user have to be moved to use TOTP for authentication and SPICE pass a full security audit. We hope to have this process done as asap as possible. <!-- I put the asap error here to see if it will annoy Guusje -->
+![VScode-extensions]({{ picture_path }}/remote_explorer.png){ width="500" }
+/// caption
+Add new remote in the remote explorer tab.
+///
 
-Sometimes you have to make things a little more complicated to make them a lot simpler in the long run, thank you for your patience!
+3. Enter the SSH connection command, your username and the remote adress like: `ssh yourusername@compute.kcir.se`
+4. Choose the SSH configuration file to update (usually the default is fine).
+5. "compute.kcir.se" will now show up in the list of configured remotes. Click the arrow to connect in current window.
+6. The first time you connect, you are prompted for the platform of the remote host, choose Linux. 
+7. You are prompted for your password and authentication code, enter them as prompted.
+
+You are now connected to SPICE and can open folders, files and run code on the server. Open a terminal by going to Terminal -> New Terminal or open a folder by going to File -> Open Folder. You can specify a SSH key to use for the connection by editing your SSH configuration file, that way you won't have to enter your password and authentication code every time you connect.
+
+## Remote desktop access
+If you need a point-and-click interface you can access a remote desktop by logging in at https://compute.kcir.se/spice in your browser. On first login it may take a moment to load the desktop, be patient. Note, your first connection to SPICE **must** be made over SSH in the terminal for setting up your TOTP and changing your password. In firefox and chrome, press F11 to enter full screen mode for a better experience.
+
+![My SPICE Keys]({{ picture_path }}/guac-login.png){ width="600" }
+/// caption
+The login screen on [compute.kcir.se/spice](https://compute.kcir.se/spice).
+///
+
+The first time you connect to the remote desktop, you will be prompted to select a default file manager, we recommend the faster more lightweight _Thunar_ file manager.
 
 ![My SPICE Keys]({{ picture_path }}/thunar.png){ width="400" }
 /// caption
