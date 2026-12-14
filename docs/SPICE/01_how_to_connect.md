@@ -136,5 +136,14 @@ The first time you connect to the remote desktop, you will be prompted to select
 The first time you navigate on the remote desktop you will be prompted to select a default file manager. We recommend the faster more lightweight Thunar file manager.
 ///
 
+On each new session, the server generates a token, part of which gets embedded in the browser URL, making it look something like: `https://compute.kcir.se/spice/#/client/MQRjAG65c3Fd` for your session. If you try to connect to this specific URL later, the token will have expired and you will be refused access. Always access the remote desktop via the main URL: https://compute.kcir.se/spice and log in with your username and password+TOTP from there.
+
+To be on the extra safe side, when you are done with your remote desktop session, log out both from the server AND browser session. If not, your browser may remember your session in the background for up to one hour.
+
+![My SPICE Keys]({{ picture_path }}/logout-guac.png){ width="800" }
+/// caption
+Click your name, top left, to log out from the server, and then click the "Logout" button to log out from the browser session.
+///
+
 ## Change password/TOTP
-Logged in to SPICE, you can change your password interactively with the command `passwd`. This does **not** change your TOTP, but you can reset your TOTP by running the command `sudo totp-ssh-enroll`. This will generate a new QR code that you can scan with your authenticator app to set up a new TOTP.
+Logged in to SPICE, you can change your password interactively with the command `passwd` in the terminal. This does **not** change your TOTP. To reset your TOTP secret, you must contact an admin.
