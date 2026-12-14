@@ -1,16 +1,8 @@
 ---
 title: SPICE
 ---
-!!! note "SPICE is being made accessible to external users"
-    During Q4 2026, the SPICE server is being updated to provide access to external users. That is, research partners and collaborators not neccesarily located at KI.
-
-    Access to SPICE require users to be connected to the KI network, either physically or via VPN. Soon, SPICE will be made accessible to its users from any location, provided they have the necessary credentials - a registered user account, password and a two-factor authentication (2FA) or SSH key.
-
-    **Until further notice, during the transition period, being connected to the KI network is still required.**
-
-    Remote desktop access to SPICE will be provided via a secure web portal. Terminal access and data download via SFTP is available as usual with the addition of 2FA or SSH key authentication.
-
-    Users with an existing account will be contacted to have their account uppdated to the new authentication system. Projects, environments and data is left untouched.
+!!! warning "Issues during December"
+    During December 2026, a network controller for SPICE has being causing issues with connecting to the servers disk-array. This has caused repeated and extreme, slow-downs of read/write speeds as disks are being reconnected. The vendor support is aware of the issue and working on a fix - hopefully soon.
 
 ## The Shared Platform for Imaging in the CIR Environment (SPICE)
 
