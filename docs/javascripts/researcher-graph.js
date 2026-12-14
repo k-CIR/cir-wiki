@@ -335,6 +335,16 @@
   }
 
   function render(rawData, width, height, fullscreenHooks) {
+    // Editable layout tuning (node position nudges/locks, initial
+    // zoom/pan) lives in docs/javascripts/researcher-graph-layout.js, a
+    // separate file loaded just before this one (see mkdocs.yml's
+    // extra_javascript) — see that file for what each value means and
+    // AGENTS.md's "Updating the Active Projects graph" for the full
+    // workflow. Falling back to empty/neutral defaults here means a
+    // missing or not-yet-loaded config file degrades gracefully (plain
+    // ring/spiral placement, default zoom) rather than breaking the graph.
+    var LAYOUT_CONFIG = window.__RESEARCHER_GRAPH_LAYOUT__ || {};
+
     // Deep-copy so D3 can mutate freely across re-renders
     var researcherNodeById = {};
     rawData.researcherNodes.forEach(function (d) {
@@ -437,17 +447,18 @@
 
     // Start zoomed out well below 1:1 so the whole graph is visible up
     // front, scaling around the same centre point the force simulation
-    // centers nodes on. The base scale is nudged in by 4 "steps", each
-    // worth the same ~1.15x factor d3-zoom's default wheelDelta applies
-    // per mouse-wheel notch (2^(100 * 0.002) for a standard 100px tick),
-    // i.e. as if the user had scrolled to zoom in 4 times from 0.5.
-    var baseZoomScale = 0.5;
-    var wheelStepFactor = Math.pow(2, 100 * 0.002);
-    var initialScale = baseZoomScale * Math.pow(wheelStepFactor, 4);
+    // centers nodes on, then an optional pixel pan on top of that. Values
+    // come from researcher-graph-layout.js (zoomScale/zoomPan) — see the
+    // LAYOUT_CONFIG comment near the top of this function.
+    var INITIAL_ZOOM_SCALE = typeof LAYOUT_CONFIG.zoomScale === "number"
+      ? LAYOUT_CONFIG.zoomScale
+      : 0.5 * Math.pow(Math.pow(2, 100 * 0.002), 4);
+    var INITIAL_ZOOM_PAN = LAYOUT_CONFIG.zoomPan || { dx: 0, dy: 0 };
     var initialZoom = d3.zoomIdentity
       .translate(width / 2, height / 2)
-      .scale(initialScale)
-      .translate(-width / 2, -height / 2);
+      .scale(INITIAL_ZOOM_SCALE)
+      .translate(-width / 2, -height / 2)
+      .translate(INITIAL_ZOOM_PAN.dx / INITIAL_ZOOM_SCALE, INITIAL_ZOOM_PAN.dy / INITIAL_ZOOM_SCALE);
     svg.call(zoomBehavior.transform, initialZoom);
 
     // ── Force simulation ───────────────────────────────────────────────────────
@@ -556,15 +567,58 @@
     // right after the ring placement below gives it one — on top of
     // wherever on the ring it would otherwise land, not a replacement for
     // it. Keyed by node label (not id) so it reads directly against
-    // projects.csv/researchers.csv. Add entries here for further ad hoc
-    // start-position requests; the force simulation still takes over from
-    // this starting point exactly as it does for every other node.
-    var START_POSITION_NUDGES = {
-      "CAPSI": { dx: -20, dy: 0 }
-    };
+    // projects.csv/researchers.csv. Value comes from
+    // researcher-graph-layout.js's `nudges` (see the LAYOUT_CONFIG comment
+    // near the top of this function) — edit entries there, not here.
+    var START_POSITION_NUDGES = LAYOUT_CONFIG.nudges || {};
+
+    // Full, PERMANENTLY FIXED positions, for *any* node (researcher,
+    // project, or skill) — unlike START_POSITION_NUDGES above (a small
+    // touch-up on top of the automatic ring placement, hub nodes only,
+    // which still fully participates in the simulation afterwards), an
+    // entry here sets n.fx/n.fy (not just n.x/n.y), so d3-force treats the
+    // node as fixed and never moves it via forces — it reproduces exactly
+    // what dropping/pinning a node in
+    // tools/active-projects-graph-layout-editor.html shows, instead of
+    // merely seeding a starting point the simulation is then free to drag
+    // elsewhere (that was this mechanism's original behaviour, and the
+    // mismatch between "tool pins permanently" vs "page only seeds a
+    // starting x/y" was the direct cause of a locked layout visually not
+    // matching the tool — if a future change ever needs the softer
+    // "starting point only" behaviour instead, drop the two fx/fy lines
+    // below, but note the tool would then need an equivalent change to stay
+    // honest about what dropping a node actually produces on the live page).
+    //
+    // dx/dy are offsets from the canvas centre (width/2, height/2), same
+    // convention as the nudges above, so a small discrepancy between this
+    // value's original canvas width and the page's actual (responsive)
+    // width only shifts the node slightly rather than breaking the layout.
+    // A visitor can still drag a locked node away themselves — the existing
+    // drag handler below releases fx/fy on drag end for every node
+    // regardless of how it got its position, locked or not.
+    //
+    // Value comes from researcher-graph-layout.js's `lockedPositions` —
+    // edit entries there, not here. Generate them by manually arranging the
+    // graph in tools/active-projects-graph-layout-editor.html (drag nodes,
+    // drop to pin, then use its "Export locked positions" button) rather
+    // than hand-guessing coordinates — see AGENTS.md's "Updating the Active
+    // Projects graph" section for the full workflow.
+    var LOCKED_START_POSITIONS = LAYOUT_CONFIG.lockedPositions || {};
+
+    function applyLockedStartPosition(n) {
+      if (typeof n.x === "number") return false;
+      var locked = LOCKED_START_POSITIONS[n.label];
+      if (!locked) return false;
+      n.x = width / 2 + locked.dx;
+      n.y = height / 2 + locked.dy;
+      n.fx = n.x;
+      n.fy = n.y;
+      return true;
+    }
 
     function placeHubNodesOnRing(hubNodes, hubLinks) {
       if (!hubNodes.length) return;
+      hubNodes.forEach(applyLockedStartPosition);
       if (hubNodes.every(function (n) { return typeof n.x === "number"; })) return;
 
       function researcherSignature(hubId) {
@@ -1216,6 +1270,7 @@
         .filter(function (r) { return researcherIds.has(r.id); });
       var hubs = hubNodesForView(currentView);
 
+      visibleResearchers.forEach(applyLockedStartPosition);
       placeHubNodesOnRing(hubs, hubLinksForView(currentView));
 
       nodes = visibleResearchers.concat(hubs);

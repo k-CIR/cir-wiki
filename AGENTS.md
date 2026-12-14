@@ -325,6 +325,113 @@ two CSVs, so non-technical editors can update it without touching code:
 - `summary` supports basic `[link text](https://...)` Markdown-style links
   (parsed by `linkifyText()` in the JS); other text is rendered literally.
 
+### Manually arranging node start positions
+
+The force simulation (re-)settles the layout on every load, but a node can
+be given a specific starting position instead of the automatic ring (hubs)
+/ d3 default spiral (researchers) placement — e.g. after adding a new
+project, to put it somewhere sensible relative to its collaborators instead
+of wherever the algorithm happens to drop it. Likewise, the graph's initial
+zoom/pan can be tuned instead of left at its hand-tuned default.
+
+**All of this tuning lives in one small, separate config file:
+`docs/javascripts/researcher-graph-layout.js`.** It sets
+`window.__RESEARCHER_GRAPH_LAYOUT__` and is loaded *before*
+`researcher-graph.js` in `mkdocs.yml`'s `extra_javascript` — the same
+"config file loads first and sets a `window` global, the main script reads
+it" pattern `javascripts/ginger-config.js` already uses ahead of
+`javascripts/ginger-chat.js`. **This is the only file to edit after a
+layout pass — nothing in `researcher-graph.js` itself needs to change.**
+`researcher-graph.js` reads `window.__RESEARCHER_GRAPH_LAYOUT__` with a
+`|| {}` fallback, so a missing/not-yet-loaded config file degrades
+gracefully to plain ring/spiral placement and the default zoom, rather than
+breaking the graph.
+
+That config object has four properties, all keyed by node label (not id)
+where relevant:
+
+- `nudges` — a small `{ dx, dy }` touch-up on top of the automatic ring
+  placement, hub nodes (projects/skills) only. Use this for minor
+  adjustments to an already-reasonable ring position. Does **not** freeze
+  the node — the force simulation fully takes over from that starting
+  point, same as any node without a nudge.
+- `lockedPositions` — a full `{ dx, dy }` offset from canvas centre, for
+  *any* node (researcher, project, or skill), that **permanently fixes**
+  the node there (`n.fx`/`n.fy`, not just `n.x`/`n.y` — d3-force then never
+  moves it via simulated forces). This reproduces exactly what
+  dropping/pinning a node in the layout-editor tool shows. A site visitor
+  can still drag a locked node away themselves in their own view — the
+  existing drag handler releases `fx`/`fy` on drag end for every node
+  regardless of how it got its position.
+
+  An earlier version of this mechanism only set `n.x`/`n.y` (a starting
+  point the simulation was then free to drag elsewhere, like `nudges`
+  above) — that mismatch between "the tool pins permanently" and "the page
+  only seeds a starting point" was the direct cause of a manually arranged
+  layout visually not matching what the tool showed after export. If
+  `lockedPositions` nodes ever visibly drift away from their configured
+  `dx`/`dy` again, check that `applyLockedStartPosition()` in
+  `researcher-graph.js` still sets `fx`/`fy`, not just `x`/`y`.
+- `zoomScale` — initial zoom level (`1` = 100%).
+- `zoomPan` — an optional `{ dx, dy }` pixel pan on top of that scale.
+
+Don't hand-guess `lockedPositions`/`zoomScale`/`zoomPan` values. Instead use
+`tools/active-projects-graph-layout-editor.html` (a standalone dev tool, not
+part of the built site or referenced by `mkdocs.yml`) — open it directly in
+a browser (no server needed). **Every node type is draggable, researchers
+included** — the drag/pin handlers aren't hub-type-specific, so there is no
+separate step needed to make researcher nodes arrangeable. Drag any node to
+arrange it; dropping it pins it in place (amber outline); double-click a
+pinned node to release it back to the simulation. The tool also has its
+own zoom/pan (scroll to zoom, drag the empty background to pan — same
+`d3.zoom()` mechanism as the live graph) and tracks whatever view you leave
+it at. Click "Export locked positions" to get a ready-to-paste snippet
+(each pinned-node entry commented with its node type for readability)
+covering whichever nodes are currently pinned, plus the zoom/pan you left
+the view at — paste it directly over the matching `lockedPositions` /
+`zoomScale` / `zoomPan` properties in `researcher-graph-layout.js`.
+
+**The export is the *entire* file content, not a fragment to splice in by
+hand — replace `researcher-graph-layout.js`'s whole contents with it, don't
+try to merge it into the existing file.** This is deliberate: an earlier
+version only exported `lockedPositions`/`zoomScale`/`zoomPan` for manual
+splicing, which turned out error-prone in practice (pasting the fragment in
+twice without fully removing the old one, a misplaced brace, etc. all
+produce a `researcher-graph-layout.js` that throws a `SyntaxError` on load
+— and since `window.__RESEARCHER_GRAPH_LAYOUT__` then never gets assigned
+at all, the graph silently falls back to empty defaults, which looks
+exactly like "the page isn't respecting the config" with no obvious error
+on the page itself). If that ever happens again: open the browser's dev
+console on the live page first — a syntax error in this file logs there
+immediately and is the fastest way to confirm this is what's wrong.
+
+**Canvas width affects the result, so get it right before exporting.** The
+live graph sizes itself to its `.researcher-graph-wrapper` element's actual
+rendered width (`wrapper.clientWidth` in `researcher-graph.js`'s `init()`)
+— that's responsive, not a fixed number, and `dx`/`dy` are offsets from
+*that* width's centre. The tool mirrors this: it defaults to whatever
+horizontal space is available in your own browser window (not a hardcoded
+guess), so resizing the browser window to roughly match the live page gets
+close. For an exact match, measure `.researcher-graph-wrapper`'s real
+rendered width on the live `mkdocs serve` page (e.g. via browser dev
+tools), type it into the tool's "Canvas width" field, and click "Apply
+width" (this round-trips through a `?w=<px>` URL query param + reload, so
+the simulation restarts cleanly at that width) before arranging nodes and
+exporting.
+
+The tool's own `RESEARCHERS_CSV`/`PROJECTS_CSV` constants are an inlined
+**snapshot** of the real CSVs (loading a local CSV via `fetch("file://...")`
+is blocked by most browsers' CORS rules, so it can't just read the real
+files directly) — if `docs/active-projects/researchers.csv` or
+`projects.csv` have changed meaningfully since, paste their current
+contents into those two constants before using the tool, so the node set it
+shows actually matches the live graph. Its own
+`START_POSITION_NUDGES`/`LOCKED_START_POSITIONS`/`INITIAL_ZOOM_SCALE`/
+`INITIAL_ZOOM_PAN` constants should likewise be kept in sync with
+`researcher-graph-layout.js`'s `nudges`/`lockedPositions`/`zoomScale`/
+`zoomPan`, so a layout pass starts from whatever is already locked in
+rather than from scratch.
+
 ### Projects view vs. Skills view
 
 The graph has a **Projects / Skills** segmented toggle above it
