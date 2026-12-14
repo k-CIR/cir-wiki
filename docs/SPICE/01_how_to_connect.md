@@ -122,7 +122,7 @@ Add new remote in the remote explorer tab.
 You are now connected to SPICE and can open folders, files and run code on the server. Open a terminal by going to Terminal -> New Terminal or open a folder by going to File -> Open Folder. You can specify a SSH key to use for the connection by editing your SSH configuration file, that way you won't have to enter your password and authentication code every time you connect.
 
 ## Remote desktop access
-If you need a point-and-click interface you can access a remote desktop by logging in at [https://compute.kcir.se/spice](https://compute.kcir.se/spice){target="_blank"} in your browser. On first login it may take a moment to load the desktop, be patient. Note, your first connection to SPICE **must** be made over SSH in the terminal for setting up your TOTP and changing your password. In firefox and chrome, press F11 to enter full screen mode for a better experience.
+If you need a point-and-click interface you can access a remote desktop by logging in at [https://compute.kcir.se/spice](https://compute.kcir.se/spice){target="_blank"} in your browser. On first login it may take a moment to load the desktop, be patient. Note, your first connection to SPICE **must** be made over SSH in the terminal for setting up your TOTP and changing your password.
 
 ![My SPICE Keys]({{ picture_path }}/guac-login.png){ width="600" }
 /// caption
