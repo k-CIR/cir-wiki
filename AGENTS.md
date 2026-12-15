@@ -419,18 +419,27 @@ width" (this round-trips through a `?w=<px>` URL query param + reload, so
 the simulation restarts cleanly at that width) before arranging nodes and
 exporting.
 
-The tool's own `RESEARCHERS_CSV`/`PROJECTS_CSV` constants are an inlined
-**snapshot** of the real CSVs (loading a local CSV via `fetch("file://...")`
-is blocked by most browsers' CORS rules, so it can't just read the real
-files directly) — if `docs/active-projects/researchers.csv` or
-`projects.csv` have changed meaningfully since, paste their current
-contents into those two constants before using the tool, so the node set it
-shows actually matches the live graph. Its own
-`START_POSITION_NUDGES`/`LOCKED_START_POSITIONS`/`INITIAL_ZOOM_SCALE`/
-`INITIAL_ZOOM_PAN` constants should likewise be kept in sync with
-`researcher-graph-layout.js`'s `nudges`/`lockedPositions`/`zoomScale`/
-`zoomPan`, so a layout pass starts from whatever is already locked in
-rather than from scratch.
+The tool reads `docs/active-projects/researchers.csv`, `projects.csv`, and
+(optionally) `docs/javascripts/researcher-graph-layout.js` directly via a
+native file picker + `FileReader` — pick them from your checkout in the
+"Load the current data" step before clicking "Build graph". There is no
+bundled/hardcoded snapshot of that data in the tool to go stale. An earlier
+version did inline a hand-copied snapshot of the two CSVs, which
+(unsurprisingly) silently went stale the first time a project/researcher
+was added without also remembering to re-paste it there — a file picker is
+what actually fixes this, rather than just another reminder to keep two
+copies in sync by hand. `fetch("file://...")` would have been blocked by
+most browsers' CORS rules for a plain local file, which is why it's a
+picker (a user-driven file read) and not a `fetch()` call; this works the
+same whether the tool is opened directly (`file://`) or through a local
+server. The optional `researcher-graph-layout.js` pick works the same way,
+and for that one specifically the tool actually *executes* the picked
+file's own code (it's trusted, since it's the same file you'd otherwise
+paste by hand) to populate `nudges`/`lockedPositions`/`zoomScale`/`zoomPan`,
+so a layout pass starts from whatever is already locked in rather than
+from scratch — skip that pick to start from empty/neutral defaults
+instead, same fallback `researcher-graph.js` itself uses when the config
+file is missing.
 
 ### Projects view vs. Skills view
 

@@ -18,15 +18,18 @@
   there's nothing to misplace — see "Updating the Active Projects graph"
   in AGENTS.md for the full workflow.
 
-  This is a SNAPSHOT tool: the researchers.csv/projects.csv content below is
-  inlined as plain JS strings (no fetch, no server needed — open this file
-  directly in a browser) rather than loaded live, since loading a local CSV
-  via `fetch("file://...")` is blocked by most browsers' CORS rules for the
-  file:// protocol. If docs/active-projects/researchers.csv or projects.csv
-  have changed since this file was last updated, paste their current
-  contents into RESEARCHERS_CSV / PROJECTS_CSV below before using this tool,
-  so the node set and the exported dx/dy offsets genuinely match the live
-  graph.
+  This tool reads the CURRENT docs/active-projects/researchers.csv,
+  projects.csv, and (optionally) docs/javascripts/researcher-graph-layout.js
+  directly via a native file picker + FileReader, chosen by you below —
+  there is no bundled/hardcoded snapshot of that data anywhere in this file
+  to go stale. That's deliberate: an earlier version inlined a hand-copied
+  snapshot of the two CSVs, which (unsurprisingly) silently went stale the
+  first time a project/researcher was added without also remembering to
+  re-paste it here. A file picker instead of `fetch("./researchers.csv")`
+  is what keeps this working with zero setup: `fetch("file://...")` is
+  blocked by most browsers' CORS rules, but a user-driven file picker read
+  is not a network fetch at all, so it works the same whether you open
+  this file directly (file://) or through a local server.
 -->
 <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
 <style>
@@ -35,7 +38,8 @@
   p.sub { margin: 0 0 1rem; font-size: 0.85rem; color: #4b5563; max-width: 60rem; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 0.75rem; }
   button { font: inherit; font-size: 0.8rem; padding: 0.4rem 0.8rem; border-radius: 6px; border: 1px solid #94a3b8; background: #fff; cursor: pointer; }
-  button:hover { border-color: #2563eb; color: #2563eb; }
+  button:hover:not(:disabled) { border-color: #2563eb; color: #2563eb; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
   button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
   .legend { font-size: 0.75rem; color: #4b5563; }
   .legend b { color: #b45309; }
@@ -49,102 +53,86 @@
     display: none;
   }
   .rg-node circle.pinned { stroke: #b45309 !important; stroke-width: 3.5px !important; }
+
+  #load-panel { background: #fff; border: 1px solid #c7ccd4; border-radius: 8px; padding: 1rem 1.25rem; max-width: 46rem; }
+  #load-panel h2 { font-size: 0.95rem; margin: 0 0 0.5rem; }
+  .load-row { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; font-size: 0.85rem; }
+  .load-row .req { width: 13rem; flex: none; }
+  .load-row .status { font-size: 0.78rem; color: #4b5563; }
+  .load-row .status.ok { color: #15803d; }
+  #graph-ui { display: none; }
 </style>
 </head>
 <body>
 
 <h1>CIR Active Projects graph — layout editor</h1>
-<p class="sub">
-  Dev tool, not part of the live site (see the HTML comment at the top of this file). Shows the current
-  <code>docs/active-projects/researchers.csv</code> / <code>projects.csv</code> node set (Projects view only — same
-  researcher/project nodes and force layout as the real graph). <b>Drag any node — researchers included, not just
-  projects</b> — to arrange it; dropping it pins it in place (<b style="color:#b45309">amber outline</b>).
-  <b>Double-click</b> a pinned node to release it back to the simulation. <b>Scroll to zoom, drag the empty
-  background to pan</b> — same controls as the live graph. When you're happy, click
-  <b>Export locked positions</b> — this prints the <em>entire contents</em> of
-  <code>docs/javascripts/researcher-graph-layout.js</code> (node positions <em>and</em> the zoom/pan you left the
-  view at, baked in). Select all, copy, and replace that whole file's contents with it — don't try to merge it
-  into the existing file by hand.
-</p>
-<p class="sub">
-  <b>Canvas width matters for an exact match:</b> the live graph sizes itself to its
-  <code>.researcher-graph-wrapper</code> element's actual rendered width (responsive — varies with your browser
-  window), not a fixed number. This tool defaults to the width available in <em>your</em> browser window right
-  now for the same reason, so resizing your browser window to roughly match how wide the graph looks on the live
-  <code>mkdocs serve</code> page gets you close. For an exact match, open the live page, measure the wrapper's
-  width (e.g. via browser dev tools), type it below, and click Apply.
-</p>
 
-<div class="toolbar">
-  <button id="btn-export" class="primary">Export locked positions</button>
-  <button id="btn-reheat">Reheat simulation</button>
-  <button id="btn-reset">Reset (reload)</button>
-  <label class="legend">Canvas width: <input id="width-input" type="number" min="200" max="3000" step="1"></label>
-  <button id="btn-apply-width">Apply width</button>
-  <button id="btn-auto-width">Auto width</button>
-  <span class="legend">Pinned nodes: <span id="pin-count">0</span> (<span id="pin-count-researcher">0</span> researcher / <span id="pin-count-project">0</span> project)</span>
+<div id="load-panel">
+  <h2>1. Load the current data</h2>
+  <p class="sub" style="margin-bottom:0.75rem;">
+    Pick the files directly from your checkout — nothing is uploaded anywhere, they're only read in your browser.
+    This guarantees the tool is never out of sync with a new project/researcher you've just added.
+  </p>
+  <div class="load-row">
+    <span class="req"><code>active-projects/researchers.csv</code> (required)</span>
+    <input type="file" id="file-researchers" accept=".csv">
+    <span class="status" id="status-researchers">not loaded</span>
+  </div>
+  <div class="load-row">
+    <span class="req"><code>active-projects/projects.csv</code> (required)</span>
+    <input type="file" id="file-projects" accept=".csv">
+    <span class="status" id="status-projects">not loaded</span>
+  </div>
+  <div class="load-row">
+    <span class="req"><code>javascripts/researcher-graph-layout.js</code> (optional)</span>
+    <input type="file" id="file-layout" accept=".js">
+    <span class="status" id="status-layout">not loaded — will start from empty nudges/locked positions</span>
+  </div>
+  <button id="btn-build" class="primary" disabled>2. Build graph</button>
 </div>
 
-<div id="stage-wrapper">
-  <svg id="stage" height="672"></svg>
-</div>
+<div id="graph-ui">
+  <p class="sub">
+    Projects view only — same researcher/project nodes and force layout as the real graph.
+    <b>Drag any node — researchers included, not just projects</b> — to arrange it; dropping it pins it in place
+    (<b style="color:#b45309">amber outline</b>). <b>Double-click</b> a pinned node to release it back to the
+    simulation. <b>Scroll to zoom, drag the empty background to pan</b> — same controls as the live graph. When
+    you're happy, click <b>Export locked positions</b> — this prints the <em>entire contents</em> of
+    <code>docs/javascripts/researcher-graph-layout.js</code> (node positions <em>and</em> the zoom/pan you left
+    the view at, baked in). Select all, copy, and replace that whole file's contents with it — don't try to merge
+    it into the existing file by hand.
+  </p>
+  <p class="sub">
+    <b>Canvas width matters for an exact match:</b> the live graph sizes itself to its
+    <code>.researcher-graph-wrapper</code> element's actual rendered width (responsive — varies with your browser
+    window), not a fixed number. This tool defaults to the width available in <em>your</em> browser window right
+    now for the same reason, so resizing your browser window to roughly match how wide the graph looks on the
+    live <code>mkdocs serve</code> page gets you close. For an exact match, open the live page, measure the
+    wrapper's width (e.g. via browser dev tools), type it below, and click Apply.
+  </p>
 
-<textarea id="output" readonly></textarea>
+  <div class="toolbar">
+    <button id="btn-export" class="primary">Export locked positions</button>
+    <button id="btn-reheat">Reheat simulation</button>
+    <button id="btn-reset">Reset (reload)</button>
+    <label class="legend">Canvas width: <input id="width-input" type="number" min="200" max="3000" step="1"></label>
+    <button id="btn-apply-width">Apply width</button>
+    <button id="btn-auto-width">Auto width</button>
+    <span class="legend">Pinned nodes: <span id="pin-count">0</span> (<span id="pin-count-researcher">0</span> researcher / <span id="pin-count-project">0</span> project)</span>
+  </div>
+
+  <div id="stage-wrapper">
+    <svg id="stage" height="672"></svg>
+  </div>
+
+  <textarea id="output" readonly></textarea>
+</div>
 
 <script>
 (function () {
   "use strict";
 
-  var HEIGHT = 672; // matches the live page's fixed `height = 672` in researcher-graph.js's init()
-
-  // Width: same source as the live page (researcher-graph.js's init() reads
-  // `wrapper.clientWidth` from `.researcher-graph-wrapper`, i.e. whatever
-  // horizontal space its MkDocs Material content column actually has, which
-  // is responsive and NOT a fixed number) — a `?w=<px>` query param
-  // overrides it for an exact match once you've measured the live page's
-  // real width; see btn-apply-width/btn-auto-width below for how that's set.
-  var urlWidthParam = parseInt(new URLSearchParams(location.search).get("w"), 10);
-  var stageWrapperEl = document.getElementById("stage-wrapper");
-  var WIDTH = Number.isFinite(urlWidthParam) && urlWidthParam >= 200
-    ? urlWidthParam
-    : ((stageWrapperEl ? stageWrapperEl.clientWidth : 900) || 900);
-
-  // ── Snapshot of docs/active-projects/researchers.csv — update if stale ────
-  var RESEARCHERS_CSV = `name,link,skill1,skill2,skill3,skill4,skill5
-Niklas Edvall, https://ki.se/en/people/niklas-edvall,BIDS,Git,,,
-Johan Lundberg, https://ki.se/en/people/johan-lundberg,PI,,,,
-Guusje Haver, https://ki.se/en/people/guusje-haver,PETPrep,MNE,,,
-Evana Lopez, https://ki.se/en/people/evana-lopez,RedCap,Clinical research,,,
-Lucia ter Harkel, https://ki.se/en/people/lucia-ter-harkel,ExploreASL,FDT,,,
-Hampus Yngwe,https://ki.se/en/people/hampus-yngwe,Clinical research,,,,
-Pontus Plavén Sigray,https://ki.se/en/people/pontus-plaven-sigray,Solena,,,,
-Max Andersson,https://ki.se/en/people/max-andersson,Solena,,,,
-Andreas Gerhardsson,https://ki.se/personer/andreas-gerhardsson,MNE,BIDS,git,,
-Jonas Svensson,https://ki.se/en/people/jonas-svensson,,,,,
-Ruben Dörfel,https://ki.se/en/people/ruben-dorfel,,,,,
-Daniel Lundqvist,https://ki.se/en/people/daniel-lundqvist,PI,,,,
-Cassia Low,https://ki.se/en/people/manting-low,,,,,
-Jörgen Rosén,https://ki.se/en/people/jorgen-rosen,,,,,
-Ida Friberger,https://ki.se/en/people/ida-friberger,,,,,
-Karin Jensen,https://ki.se/en/people/karin-jensen,PI,,,,
-Julie Klinke,https://ki.se/en/people/julie-klinke,,,,
-Konstantina Kilteni,https://ki.se/en/people/konstantina-kilteni,PI,,,,
-Noa Cemeljic,https://ki.se/en/people/noa-cemeljic,,,,`;
-
-  // ── Snapshot of docs/active-projects/projects.csv — update if stale ───────
-  var PROJECTS_CSV = `name,summary,status,researcher1,researcher2,researcher3,researcher4,researcher5,3T,7T,MEG,EEG,PET-CT,link
-CAPSI,"Multimodal neuroimaging pre- and post treatment including psilocybin, for cancer-related depression.",Active,Johan Lundberg,Evana Lopez,Niklas Edvall,Guusje Haver,Lucia ter Harkel,TRUE,FALSE,TRUE,TRUE,TRUE,https://ki.se/cns/forskning/centrum-for-psykiatriforskning/johan-lundbergs-forskargrupp/capsi
-PSIPET,"PET-CT imaging in psilocybin-assisted therapy for depression.",Completed,Johan Lundberg,Hampus Yngwe,Pontus Plavén Sigray,Max Andersson,Guusje Haver,TRUE,FALSE,FALSE,FALSE,TRUE,
-ERAP, "Evaluating Rapamycin in Alzheimer's disease using Positron emission tomography.",Active,Pontus Plavén Sigray,Jonas Svensson,Ruben Dörfel,,,TRUE,FALSE,FALSE,FALSE,TRUE,https://sigraylab.com
-Binocular Emotions,"Investigate how attention is influenced by emotional facial expressions.",Completed,Andreas Gerhardsson,Daniel Lundqvist,Cassia Low,,,TRUE,FALSE,TRUE,FALSE,FALSE,
-SLEMEG,MEG study on how sleep restriction affects attention to emotional content.,Completed,Andreas Gerhardsson,Daniel Lundqvist,,,,TRUE,FALSE,TRUE,FALSE,FALSE,
-KIMAGINE, A multimodal neuroimaging reference dataset in stratified age groups., Active, Daniel Lundqvist, Jörgen Rosén, Ida Friberger,,,,TRUE,TRUE,FALSE,FALSE,,
-DENSE, "Investigate the relationship between pain and cognition in nociplastic pain.",Active, Karin Jensen, Julie Klinke,,,,TRUE,FALSE,FALSE,FALSE,FALSE,https://www.kipain.com/our-projects
-SA-MOVE,"Investigating modulation of somatosensory perception during movements to self-touch using MRI, MEG, and behavioural experiments.",Active,Konstantina Kilteni,Noa Cemeljic,,,,TRUE,FALSE,TRUE,FALSE,FALSE,`;
-
-  var RESEARCHER_COLUMNS = ["researcher1", "researcher2", "researcher3", "researcher4", "researcher5"];
-
-  // ── Copied verbatim (trimmed) from docs/javascripts/researcher-graph.js ───
+  // ── CSV helpers (copied verbatim, trimmed, from docs/javascripts/researcher-graph.js) ──
   function parseCSV(text) {
     text = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     var rows = []; var row = []; var field = ""; var inQuotes = false;
@@ -177,322 +165,402 @@ SA-MOVE,"Investigating modulation of somatosensory perception during movements t
     return "n-" + String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
   }
 
-  // ── Build Projects-view-only graph data (researchers + projects) ──────────
-  var researcherRows = csvToObjects(RESEARCHERS_CSV);
-  var projectRows = csvToObjects(PROJECTS_CSV);
+  var RESEARCHER_COLUMNS = ["researcher1", "researcher2", "researcher3", "researcher4", "researcher5"];
 
-  var researcherNodes = [];
-  var researcherByName = {};
-  researcherRows.forEach(function (r) {
-    if (!r.name) return;
-    var node = { id: "r-" + slugify(r.name), label: r.name, type: "researcher" };
-    researcherNodes.push(node);
-    researcherByName[r.name.trim().toLowerCase()] = node;
+  // ── File loading (step 1) ───────────────────────────────────────────────────
+  var loaded = { researchers: null, projects: null, layout: null };
+
+  function readFileAsText(fileInput, onDone) {
+    var file = fileInput.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () { onDone(reader.result); };
+    reader.readAsText(file);
+  }
+
+  function markLoaded(statusId, ok, message) {
+    var el = document.getElementById(statusId);
+    el.textContent = message;
+    el.classList.toggle("ok", ok);
+  }
+
+  function updateBuildButton() {
+    document.getElementById("btn-build").disabled = !(loaded.researchers && loaded.projects);
+  }
+
+  document.getElementById("file-researchers").addEventListener("change", function (e) {
+    readFileAsText(e.target, function (text) {
+      loaded.researchers = text;
+      markLoaded("status-researchers", true, "loaded (" + csvToObjects(text).length + " rows)");
+      updateBuildButton();
+    });
   });
-
-  var projectNodes = [];
-  var projectLinks = [];
-  projectRows.forEach(function (p) {
-    if (!p.name) return;
-    var id = "p-" + slugify(p.name);
-    projectNodes.push({ id: id, label: p.name, type: "project", status: p.status || "Active" });
-    RESEARCHER_COLUMNS.forEach(function (col) {
-      var rName = p[col];
-      if (!rName) return;
-      var rNode = researcherByName[rName.trim().toLowerCase()];
-      if (!rNode) { console.warn('Unknown researcher "' + rName + '" for project "' + p.name + '"'); return; }
-      projectLinks.push({ source: rNode.id, target: id });
+  document.getElementById("file-projects").addEventListener("change", function (e) {
+    readFileAsText(e.target, function (text) {
+      loaded.projects = text;
+      markLoaded("status-projects", true, "loaded (" + csvToObjects(text).length + " rows)");
+      updateBuildButton();
+    });
+  });
+  document.getElementById("file-layout").addEventListener("change", function (e) {
+    readFileAsText(e.target, function (text) {
+      // Actually run the file's own JS (it just assigns
+      // window.__RESEARCHER_GRAPH_LAYOUT__ = {...}, same as mkdocs.yml
+      // loading it for real) rather than re-parsing its shape by hand, so
+      // this tool can never drift from however that file's format evolves.
+      var scriptEl = document.createElement("script");
+      scriptEl.textContent = text;
+      document.body.appendChild(scriptEl);
+      document.body.removeChild(scriptEl);
+      loaded.layout = window.__RESEARCHER_GRAPH_LAYOUT__ || {};
+      var lockedCount = Object.keys(loaded.layout.lockedPositions || {}).length;
+      markLoaded("status-layout", true, "loaded (" + lockedCount + " locked position(s), zoomScale " + loaded.layout.zoomScale + ")");
     });
   });
 
-  var nodes = researcherNodes.concat(projectNodes);
-  var links = projectLinks;
+  document.getElementById("btn-build").onclick = function () {
+    document.getElementById("load-panel").style.display = "none";
+    document.getElementById("graph-ui").style.display = "block";
+    buildGraph(loaded.researchers, loaded.projects, loaded.layout || {});
+  };
 
-  // ── Same values as docs/javascripts/researcher-graph-layout.js's
-  //    `nudges`/`lockedPositions`, so this tool's starting layout matches
-  //    what you'd actually see on the site today, and a layout pass starts
-  //    from whatever is already locked in rather than from scratch. Keep
-  //    these two in sync with that file. ─────────────────────────────────
-  var START_POSITION_NUDGES = { "CAPSI": { dx: -20, dy: 0 } };
-  var LOCKED_START_POSITIONS = {};
+  // ── Step 2: everything below only runs once Build graph is clicked ─────────
+  function buildGraph(researchersCsvText, projectsCsvText, layoutConfig) {
+    var HEIGHT = 672; // matches the live page's fixed `height = 672` in researcher-graph.js's init()
 
-  function applyLockedStartPosition(n) {
-    var locked = LOCKED_START_POSITIONS[n.label];
-    if (!locked) return false;
-    n.x = WIDTH / 2 + locked.dx;
-    n.y = HEIGHT / 2 + locked.dy;
-    return true;
-  }
+    // Width: same source as the live page (researcher-graph.js's init() reads
+    // `wrapper.clientWidth` from `.researcher-graph-wrapper`) — computed only
+    // now, after #stage-wrapper is actually visible (clientWidth would read 0
+    // while it was still `display:none` during the load step above). A
+    // `?w=<px>` query param overrides it for an exact match once you've
+    // measured the live page's real width; see btn-apply-width/btn-auto-width
+    // below for how that's set.
+    var urlWidthParam = parseInt(new URLSearchParams(location.search).get("w"), 10);
+    var stageWrapperEl = document.getElementById("stage-wrapper");
+    var WIDTH = Number.isFinite(urlWidthParam) && urlWidthParam >= 200
+      ? urlWidthParam
+      : ((stageWrapperEl ? stageWrapperEl.clientWidth : 900) || 900);
 
-  function placeHubNodesOnRing(hubNodes, hubLinks) {
-    hubNodes.forEach(applyLockedStartPosition);
-    function researcherSignature(hubId) {
-      return hubLinks.filter(function (l) { return l.target === hubId; })
-        .map(function (l) { return l.source; }).sort().join(",");
+    // ── Build Projects-view-only graph data (researchers + projects) ────────
+    var researcherRows = csvToObjects(researchersCsvText);
+    var projectRows = csvToObjects(projectsCsvText);
+
+    var researcherNodes = [];
+    var researcherByName = {};
+    researcherRows.forEach(function (r) {
+      if (!r.name) return;
+      var node = { id: "r-" + slugify(r.name), label: r.name, type: "researcher" };
+      researcherNodes.push(node);
+      researcherByName[r.name.trim().toLowerCase()] = node;
+    });
+
+    var projectNodes = [];
+    var projectLinks = [];
+    projectRows.forEach(function (p) {
+      if (!p.name) return;
+      var id = "p-" + slugify(p.name);
+      projectNodes.push({ id: id, label: p.name, type: "project", status: p.status || "Active" });
+      RESEARCHER_COLUMNS.forEach(function (col) {
+        var rName = p[col];
+        if (!rName) return;
+        var rNode = researcherByName[rName.trim().toLowerCase()];
+        if (!rNode) { console.warn('Unknown researcher "' + rName + '" for project "' + p.name + '"'); return; }
+        projectLinks.push({ source: rNode.id, target: id });
+      });
+    });
+
+    var nodes = researcherNodes.concat(projectNodes);
+    var links = projectLinks;
+
+    // ── Starting nudges/locked positions/zoom — from the loaded
+    //    researcher-graph-layout.js if you picked one above, else the same
+    //    empty/neutral defaults researcher-graph.js itself falls back to
+    //    when that file is missing. ───────────────────────────────────────
+    var START_POSITION_NUDGES = layoutConfig.nudges || {};
+    var LOCKED_START_POSITIONS = layoutConfig.lockedPositions || {};
+    var INITIAL_ZOOM_SCALE = typeof layoutConfig.zoomScale === "number"
+      ? layoutConfig.zoomScale
+      : 0.5 * Math.pow(Math.pow(2, 100 * 0.002), 4);
+    var INITIAL_ZOOM_PAN = layoutConfig.zoomPan || { dx: 0, dy: 0 };
+
+    function applyLockedStartPosition(n) {
+      var locked = LOCKED_START_POSITIONS[n.label];
+      if (!locked) return false;
+      n.x = WIDTH / 2 + locked.dx;
+      n.y = HEIGHT / 2 + locked.dy;
+      return true;
     }
-    var ordered = hubNodes.slice().sort(function (a, b) {
-      return researcherSignature(a.id).localeCompare(researcherSignature(b.id));
+
+    function placeHubNodesOnRing(hubNodes, hubLinks) {
+      hubNodes.forEach(applyLockedStartPosition);
+      function researcherSignature(hubId) {
+        return hubLinks.filter(function (l) { return l.target === hubId; })
+          .map(function (l) { return l.source; }).sort().join(",");
+      }
+      var ordered = hubNodes.slice().sort(function (a, b) {
+        return researcherSignature(a.id).localeCompare(researcherSignature(b.id));
+      });
+      var ringRadius = Math.min(WIDTH, HEIGHT) * 0.25;
+      ordered.forEach(function (n, i) {
+        if (typeof n.x === "number") return;
+        var angle = (i / ordered.length) * 2 * Math.PI;
+        n.x = WIDTH / 2 + ringRadius * Math.cos(angle);
+        n.y = HEIGHT / 2 + ringRadius * Math.sin(angle);
+        var nudge = START_POSITION_NUDGES[n.label];
+        if (nudge) { n.x += nudge.dx; n.y += nudge.dy; }
+      });
+    }
+    researcherNodes.forEach(applyLockedStartPosition);
+    placeHubNodesOnRing(projectNodes, projectLinks);
+
+    // ── Colours (light mode only — this is a layout tool, not a themed page) ──
+    var C = {
+      researcher: "#2563eb",
+      projectActive: "#ea580c",
+      projectPlanning: "#7c3aed",
+      projectCompleted: "#3bb367",
+      link: "rgba(0,0,0,0.35)",
+      label: "#1f2937",
+      nodeStroke: "#1f2937"
+    };
+    function nodeColor(d) {
+      if (d.type === "researcher") return C.researcher;
+      if (d.status === "Planning") return C.projectPlanning;
+      if (d.status === "Completed") return C.projectCompleted;
+      return C.projectActive;
+    }
+    var RESEARCHER_RADIUS = 19;
+    var PROJECT_RADIUS = 26;
+    function nodeRadius(d) { return d.type === "project" ? PROJECT_RADIUS : RESEARCHER_RADIUS; }
+
+    // ── Force simulation (same tuning values as researcher-graph.js) ────────
+    var tuning = { charge: -380, linkDistance: 100, collideRadius: 50, centerStrength: 0.05 };
+    var simulation = d3.forceSimulation(nodes)
+      .force("link", d3.forceLink(links).id(function (d) { return d.id; }).distance(tuning.linkDistance))
+      .force("charge", d3.forceManyBody().strength(tuning.charge))
+      .force("center", d3.forceCenter(WIDTH / 2, HEIGHT / 2))
+      .force("collide", d3.forceCollide(tuning.collideRadius))
+      .force("x", d3.forceX(WIDTH / 2).strength(tuning.centerStrength))
+      .force("y", d3.forceY(HEIGHT / 2).strength(tuning.centerStrength));
+
+    // ── Render ───────────────────────────────────────────────────────────────
+    var svg = d3.select("#stage")
+      .attr("width", "100%")
+      .attr("height", HEIGHT)
+      .attr("viewBox", [0, 0, WIDTH, HEIGHT]);
+    var g = svg.append("g").attr("class", "rg-zoom-layer");
+
+    // Zoom/pan — same mechanism as the live graph (d3.zoom() on the svg,
+    // applied as a transform on a wrapping <g>), scroll to zoom, drag the
+    // empty background to pan. Tracked in currentZoomTransform so "Export
+    // locked positions" can report back whatever view you left it at.
+    var currentZoomTransform = d3.zoomIdentity;
+    var zoomBehavior = d3.zoom()
+      .scaleExtent([0.15, 4])
+      .on("zoom", function (event) {
+        currentZoomTransform = event.transform;
+        g.attr("transform", event.transform);
+      });
+    svg.call(zoomBehavior);
+
+    var initialZoom = d3.zoomIdentity
+      .translate(WIDTH / 2, HEIGHT / 2)
+      .scale(INITIAL_ZOOM_SCALE)
+      .translate(-WIDTH / 2, -HEIGHT / 2)
+      .translate(INITIAL_ZOOM_PAN.dx / INITIAL_ZOOM_SCALE, INITIAL_ZOOM_PAN.dy / INITIAL_ZOOM_SCALE);
+    svg.call(zoomBehavior.transform, initialZoom);
+
+    var linkSel = g.append("g").selectAll("line")
+      .data(links).enter().append("line")
+      .attr("stroke", C.link).attr("stroke-width", 1.8);
+
+    var pinnedCountEl = document.getElementById("pin-count");
+    var pinnedResearcherEl = document.getElementById("pin-count-researcher");
+    var pinnedProjectEl = document.getElementById("pin-count-project");
+    function updatePinnedCount() {
+      var pinned = nodes.filter(function (n) { return n.fx != null; });
+      pinnedCountEl.textContent = pinned.length;
+      pinnedResearcherEl.textContent = pinned.filter(function (n) { return n.type === "researcher"; }).length;
+      pinnedProjectEl.textContent = pinned.filter(function (n) { return n.type === "project"; }).length;
+    }
+
+    // Drag: dropping a node PINS it (fx/fy kept, not released) — this is the
+    // "lock in a manual position" behaviour this tool is for, unlike the live
+    // site's drag (which releases back to the simulation on drop).
+    var drag = d3.drag()
+      .on("start", function (event, d) { if (!event.active) simulation.alphaTarget(0.3).restart(); })
+      .on("drag", function (event, d) { d.fx = event.x; d.fy = event.y; })
+      .on("end", function (event, d) {
+        if (!event.active) simulation.alphaTarget(0);
+        d.fx = event.x; d.fy = event.y; // keep pinned
+        d3.select(this).select("circle").classed("pinned", true);
+        updatePinnedCount();
+      });
+
+    var nodeSel = g.append("g").selectAll("g")
+      .data(nodes).enter().append("g")
+      .attr("class", function (d) { return "rg-node rg-node--" + d.type; })
+      .style("cursor", "pointer")
+      .call(drag)
+      .on("dblclick", function (event, d) {
+        // Unpin: release back to the simulation.
+        d.fx = null; d.fy = null;
+        d3.select(this).select("circle").classed("pinned", false);
+        simulation.alphaTarget(0.3).restart();
+        setTimeout(function () { simulation.alphaTarget(0); }, 300);
+        updatePinnedCount();
+      });
+
+    nodeSel.append("circle")
+      .attr("r", nodeRadius)
+      .attr("fill", nodeColor)
+      .attr("class", function (d) { return d.fx != null ? "pinned" : null; })
+      .attr("stroke", C.nodeStroke)
+      .attr("stroke-width", 2);
+
+    nodeSel.append("text")
+      .text(function (d) { return d.label; })
+      .attr("text-anchor", "middle")
+      .attr("dy", function (d) { return nodeRadius(d) + 16; })
+      .attr("font-size", "11px")
+      .attr("fill", C.label)
+      .attr("paint-order", "stroke")
+      .attr("stroke", "#ffffff")
+      .attr("stroke-width", 2);
+
+    simulation.on("tick", function () {
+      linkSel
+        .attr("x1", function (d) { return d.source.x; })
+        .attr("y1", function (d) { return d.source.y; })
+        .attr("x2", function (d) { return d.target.x; })
+        .attr("y2", function (d) { return d.target.y; });
+      nodeSel.attr("transform", function (d) { return "translate(" + d.x + "," + d.y + ")"; });
     });
-    var ringRadius = Math.min(WIDTH, HEIGHT) * 0.25;
-    ordered.forEach(function (n, i) {
-      if (typeof n.x === "number") return;
-      var angle = (i / ordered.length) * 2 * Math.PI;
-      n.x = WIDTH / 2 + ringRadius * Math.cos(angle);
-      n.y = HEIGHT / 2 + ringRadius * Math.sin(angle);
-      var nudge = START_POSITION_NUDGES[n.label];
-      if (nudge) { n.x += nudge.dx; n.y += nudge.dy; }
-    });
+    updatePinnedCount();
+
+    // ── Toolbar ──────────────────────────────────────────────────────────────
+    document.getElementById("width-input").value = WIDTH;
+
+    document.getElementById("btn-reheat").onclick = function () {
+      simulation.alpha(0.6).restart();
+    };
+    document.getElementById("btn-reset").onclick = function () {
+      location.reload();
+    };
+    // Re-renders at an exact chosen width (from the live page's measured
+    // wrapper width) by round-tripping through a `?w=` query param + reload,
+    // rather than trying to live-resize an already-settled simulation. Note
+    // this reload drops back to step 1 (file pickers) — browsers don't allow
+    // pre-filling a file input programmatically, so you'll need to re-pick
+    // the same files; that's the one tradeoff of reading real files instead
+    // of a bundled snapshot.
+    document.getElementById("btn-apply-width").onclick = function () {
+      var value = parseInt(document.getElementById("width-input").value, 10);
+      if (!Number.isFinite(value) || value < 200) return;
+      var params = new URLSearchParams(location.search);
+      params.set("w", String(value));
+      location.search = params.toString();
+    };
+    document.getElementById("btn-auto-width").onclick = function () {
+      var params = new URLSearchParams(location.search);
+      params.delete("w");
+      location.search = params.toString();
+    };
+
+    // Renders a {label: {dx, dy}} map as the JS object-literal body text used
+    // inside the exported file (indented to match, trailing comma on every
+    // entry including the last — valid in JS object literals, and simpler
+    // than conditionally omitting it). `describe`, if given, appends a
+    // trailing `// <description>` comment on its own line per entry; the
+    // comma always comes right after the closing `}`, never after the
+    // comment, which is what an earlier version of this function got
+    // backwards (the comma ended up swallowed inside the comment text,
+    // producing invalid JS with no comma actually separating entries — if a
+    // pasted researcher-graph-layout.js ever throws a SyntaxError again and
+    // the whole graph stops respecting its config, check here first).
+    function serializePositionsMap(map, describe) {
+      var labels = Object.keys(map);
+      if (!labels.length) return "{}";
+      var lines = labels.map(function (label) {
+        var entry = map[label];
+        var comment = describe ? "  // " + describe(label) : "";
+        return '    "' + label.replace(/"/g, '\\"') + '": { dx: ' + entry.dx + ', dy: ' + entry.dy + ' },' + comment;
+      });
+      return "{\n" + lines.join("\n") + "\n  }";
+    }
+
+    document.getElementById("btn-export").onclick = function () {
+      // Pinned nodes — every node type is eligible (researchers included, not
+      // just projects/skills); drag.end()/dblclick above apply identically
+      // regardless of n.type, so this filter alone is what decides inclusion.
+      var pinned = nodes.filter(function (n) { return n.fx != null && n.fy != null; });
+      var lockedPositions = {};
+      var labelType = {};
+      pinned.forEach(function (n) {
+        lockedPositions[n.label] = { dx: Math.round(n.fx - WIDTH / 2), dy: Math.round(n.fy - HEIGHT / 2) };
+        labelType[n.label] = n.type;
+      });
+
+      var k = currentZoomTransform.k;
+      // Inverse of the initialZoom composition in researcher-graph.js (built
+      // from these same two config values): recovers the plain screen-pixel
+      // pan on top of the "scale about centre" baseline, i.e. whatever a
+      // fresh zoomPan value would need to reproduce exactly this transform.
+      var panDx = Math.round(currentZoomTransform.x - (WIDTH / 2) * (1 - k));
+      var panDy = Math.round(currentZoomTransform.y - (HEIGHT / 2) * (1 - k));
+
+      // Full file content, ready to replace the *entire* contents of
+      // docs/javascripts/researcher-graph-layout.js with — deliberately not a
+      // fragment meant to be spliced into specific properties by hand, since
+      // that's an easy way to end up with a subtly broken file (duplicated
+      // content from re-pasting, a misplaced brace, etc.) that silently stops
+      // the graph from picking up any of its config at all.
+      var out = document.getElementById("output");
+      out.value =
+        "// Editable layout config for the Active Projects researcher graph\n" +
+        "// (docs/javascripts/researcher-graph.js, rendered on\n" +
+        "// docs/active-projects/index.md). Loaded BEFORE that script in\n" +
+        "// mkdocs.yml's extra_javascript — same \"config file loads first, sets a\n" +
+        "// window global, main script reads it\" pattern as\n" +
+        "// javascripts/ginger-config.js -> javascripts/ginger-chat.js.\n" +
+        "//\n" +
+        "// THIS is the file to edit/paste into after a layout pass — nothing in\n" +
+        "// researcher-graph.js itself needs to change. Regenerate the\n" +
+        "// `lockedPositions` / `zoomScale` / `zoomPan` values below with\n" +
+        "// tools/active-projects-graph-layout-editor.html (drag nodes to arrange\n" +
+        "// them — researchers included, not just projects/skills — zoom/pan to the\n" +
+        "// view you want, then click \"Export locked positions\") rather than\n" +
+        "// hand-guessing them. See \"Updating the Active Projects graph\" in\n" +
+        "// AGENTS.md for the full workflow.\n" +
+        "//\n" +
+        "// Generated at canvas size " + WIDTH + "x" + HEIGHT + " (see the \"Canvas width\"\n" +
+        "// field above) — small differences from the live page's actual,\n" +
+        "// responsive width are tolerated fine; for an exact match, set that\n" +
+        "// field to the live page's measured width before exporting.\n" +
+        "window.__RESEARCHER_GRAPH_LAYOUT__ = {\n" +
+        "  // Small { dx, dy } touch-up (pixels) on top of the automatic ring\n" +
+        "  // placement, hub nodes (projects/skills) only. Keyed by node label\n" +
+        "  // (matching researchers.csv/projects.csv, not the internal node id). Use\n" +
+        "  // this for a minor adjustment to an already-reasonable ring position.\n" +
+        "  nudges: " + serializePositionsMap(START_POSITION_NUDGES) + ",\n\n" +
+        "  // Full { dx, dy } position (pixels, offset from canvas centre) for *any*\n" +
+        "  // node — researcher, project, or skill — that PERMANENTLY FIXES it there\n" +
+        "  // (sets n.fx/n.fy, not just n.x/n.y, so d3-force never moves it via\n" +
+        "  // simulated forces), reproducing exactly what dropping/pinning a node in\n" +
+        "  // the layout-editor tool shows. Keyed by node label. A site visitor can\n" +
+        "  // still drag a locked node away in their own view; it resets to this\n" +
+        "  // position on their next page load.\n" +
+        "  lockedPositions: " + serializePositionsMap(lockedPositions, function (label) { return labelType[label]; }) + ",\n\n" +
+        "  zoomScale: " + k.toFixed(3) + ",\n" +
+        "  zoomPan: { dx: " + panDx + ", dy: " + panDy + " }\n" +
+        "};\n";
+
+      out.style.display = "block";
+      out.focus();
+      out.select();
+      try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+    };
   }
-  researcherNodes.forEach(applyLockedStartPosition);
-  placeHubNodesOnRing(projectNodes, projectLinks);
-
-  // ── Colours (light mode only — this is a layout tool, not a themed page) ──
-  var C = {
-    researcher: "#2563eb",
-    projectActive: "#ea580c",
-    projectPlanning: "#7c3aed",
-    projectCompleted: "#3bb367",
-    link: "rgba(0,0,0,0.35)",
-    label: "#1f2937",
-    nodeStroke: "#1f2937"
-  };
-  function nodeColor(d) {
-    if (d.type === "researcher") return C.researcher;
-    if (d.status === "Planning") return C.projectPlanning;
-    if (d.status === "Completed") return C.projectCompleted;
-    return C.projectActive;
-  }
-  var RESEARCHER_RADIUS = 19;
-  var PROJECT_RADIUS = 26;
-  function nodeRadius(d) { return d.type === "project" ? PROJECT_RADIUS : RESEARCHER_RADIUS; }
-
-  // ── Force simulation (same tuning values as researcher-graph.js) ──────────
-  var tuning = { charge: -380, linkDistance: 100, collideRadius: 50, centerStrength: 0.05 };
-  var simulation = d3.forceSimulation(nodes)
-    .force("link", d3.forceLink(links).id(function (d) { return d.id; }).distance(tuning.linkDistance))
-    .force("charge", d3.forceManyBody().strength(tuning.charge))
-    .force("center", d3.forceCenter(WIDTH / 2, HEIGHT / 2))
-    .force("collide", d3.forceCollide(tuning.collideRadius))
-    .force("x", d3.forceX(WIDTH / 2).strength(tuning.centerStrength))
-    .force("y", d3.forceY(HEIGHT / 2).strength(tuning.centerStrength));
-
-  // ── Render ─────────────────────────────────────────────────────────────────
-  var svg = d3.select("#stage")
-    .attr("width", "100%")
-    .attr("height", HEIGHT)
-    .attr("viewBox", [0, 0, WIDTH, HEIGHT]);
-  var g = svg.append("g").attr("class", "rg-zoom-layer");
-
-  // Zoom/pan — same mechanism as the live graph (d3.zoom() on the svg,
-  // applied as a transform on a wrapping <g>), scroll to zoom, drag the
-  // empty background to pan. Tracked in currentZoomTransform so "Export
-  // locked positions" can report back whatever view you left it at.
-  var currentZoomTransform = d3.zoomIdentity;
-  var zoomBehavior = d3.zoom()
-    .scaleExtent([0.15, 4])
-    .on("zoom", function (event) {
-      currentZoomTransform = event.transform;
-      g.attr("transform", event.transform);
-    });
-  svg.call(zoomBehavior);
-
-  // Same default view as docs/javascripts/researcher-graph-layout.js's
-  // `zoomScale`/`zoomPan` — update if that file's values change, so this
-  // tool starts from what you'd actually see on the site.
-  var INITIAL_ZOOM_SCALE = 0.5 * Math.pow(Math.pow(2, 100 * 0.002), 4);
-  var INITIAL_ZOOM_PAN = { dx: 0, dy: 0 };
-  var initialZoom = d3.zoomIdentity
-    .translate(WIDTH / 2, HEIGHT / 2)
-    .scale(INITIAL_ZOOM_SCALE)
-    .translate(-WIDTH / 2, -HEIGHT / 2)
-    .translate(INITIAL_ZOOM_PAN.dx / INITIAL_ZOOM_SCALE, INITIAL_ZOOM_PAN.dy / INITIAL_ZOOM_SCALE);
-  svg.call(zoomBehavior.transform, initialZoom);
-
-  var linkSel = g.append("g").selectAll("line")
-    .data(links).enter().append("line")
-    .attr("stroke", C.link).attr("stroke-width", 1.8);
-
-  var pinnedCountEl = document.getElementById("pin-count");
-  var pinnedResearcherEl = document.getElementById("pin-count-researcher");
-  var pinnedProjectEl = document.getElementById("pin-count-project");
-  function updatePinnedCount() {
-    var pinned = nodes.filter(function (n) { return n.fx != null; });
-    pinnedCountEl.textContent = pinned.length;
-    pinnedResearcherEl.textContent = pinned.filter(function (n) { return n.type === "researcher"; }).length;
-    pinnedProjectEl.textContent = pinned.filter(function (n) { return n.type === "project"; }).length;
-  }
-
-  // Drag: dropping a node PINS it (fx/fy kept, not released) — this is the
-  // "lock in a manual position" behaviour this tool is for, unlike the live
-  // site's drag (which releases back to the simulation on drop).
-  var drag = d3.drag()
-    .on("start", function (event, d) { if (!event.active) simulation.alphaTarget(0.3).restart(); })
-    .on("drag", function (event, d) { d.fx = event.x; d.fy = event.y; })
-    .on("end", function (event, d) {
-      if (!event.active) simulation.alphaTarget(0);
-      d.fx = event.x; d.fy = event.y; // keep pinned
-      d3.select(this).select("circle").classed("pinned", true);
-      updatePinnedCount();
-    });
-
-  var nodeSel = g.append("g").selectAll("g")
-    .data(nodes).enter().append("g")
-    .attr("class", function (d) { return "rg-node rg-node--" + d.type; })
-    .style("cursor", "pointer")
-    .call(drag)
-    .on("dblclick", function (event, d) {
-      // Unpin: release back to the simulation.
-      d.fx = null; d.fy = null;
-      d3.select(this).select("circle").classed("pinned", false);
-      simulation.alphaTarget(0.3).restart();
-      setTimeout(function () { simulation.alphaTarget(0); }, 300);
-      updatePinnedCount();
-    });
-
-  nodeSel.append("circle")
-    .attr("r", nodeRadius)
-    .attr("fill", nodeColor)
-    .attr("class", function (d) { return d.fx != null ? "pinned" : null; })
-    .attr("stroke", C.nodeStroke)
-    .attr("stroke-width", 2);
-
-  nodeSel.append("text")
-    .text(function (d) { return d.label; })
-    .attr("text-anchor", "middle")
-    .attr("dy", function (d) { return nodeRadius(d) + 16; })
-    .attr("font-size", "11px")
-    .attr("fill", C.label)
-    .attr("paint-order", "stroke")
-    .attr("stroke", "#ffffff")
-    .attr("stroke-width", 2);
-
-  simulation.on("tick", function () {
-    linkSel
-      .attr("x1", function (d) { return d.source.x; })
-      .attr("y1", function (d) { return d.source.y; })
-      .attr("x2", function (d) { return d.target.x; })
-      .attr("y2", function (d) { return d.target.y; });
-    nodeSel.attr("transform", function (d) { return "translate(" + d.x + "," + d.y + ")"; });
-  });
-  updatePinnedCount();
-
-  // ── Toolbar ────────────────────────────────────────────────────────────────
-  document.getElementById("width-input").value = WIDTH;
-
-  document.getElementById("btn-reheat").onclick = function () {
-    simulation.alpha(0.6).restart();
-  };
-  document.getElementById("btn-reset").onclick = function () {
-    location.reload();
-  };
-  // Re-renders at an exact chosen width (from the live page's measured
-  // wrapper width) by round-tripping through a `?w=` query param + reload,
-  // rather than trying to live-resize an already-settled simulation.
-  document.getElementById("btn-apply-width").onclick = function () {
-    var value = parseInt(document.getElementById("width-input").value, 10);
-    if (!Number.isFinite(value) || value < 200) return;
-    var params = new URLSearchParams(location.search);
-    params.set("w", String(value));
-    location.search = params.toString();
-  };
-  document.getElementById("btn-auto-width").onclick = function () {
-    var params = new URLSearchParams(location.search);
-    params.delete("w");
-    location.search = params.toString();
-  };
-  // Renders a {label: {dx, dy}} map as the JS object-literal body text used
-  // inside the exported file (indented to match, trailing comma on every
-  // entry including the last — valid in JS object literals, and simpler
-  // than conditionally omitting it). `describe`, if given, appends a
-  // trailing `// <description>` comment on its own line per entry; the
-  // comma always comes right after the closing `}`, never after the
-  // comment, which is what the previous version of this function got
-  // backwards (the comma ended up swallowed inside the comment text,
-  // producing invalid JS with no comma actually separating entries — if a
-  // pasted researcher-graph-layout.js ever throws a SyntaxError again and
-  // the whole graph stops respecting its config, check here first).
-  function serializePositionsMap(map, describe) {
-    var labels = Object.keys(map);
-    if (!labels.length) return "{}";
-    var lines = labels.map(function (label) {
-      var entry = map[label];
-      var comment = describe ? "  // " + describe(label) : "";
-      return '    "' + label.replace(/"/g, '\\"') + '": { dx: ' + entry.dx + ', dy: ' + entry.dy + ' },' + comment;
-    });
-    return "{\n" + lines.join("\n") + "\n  }";
-  }
-
-  document.getElementById("btn-export").onclick = function () {
-    // Pinned nodes — every node type is eligible (researchers included, not
-    // just projects/skills); drag.end()/dblclick above apply identically
-    // regardless of n.type, so this filter alone is what decides inclusion.
-    var pinned = nodes.filter(function (n) { return n.fx != null && n.fy != null; });
-    var lockedPositions = {};
-    var labelType = {};
-    pinned.forEach(function (n) {
-      lockedPositions[n.label] = { dx: Math.round(n.fx - WIDTH / 2), dy: Math.round(n.fy - HEIGHT / 2) };
-      labelType[n.label] = n.type;
-    });
-
-    var k = currentZoomTransform.k;
-    // Inverse of the initialZoom composition in researcher-graph.js (built
-    // from these same two config values): recovers the plain screen-pixel
-    // pan on top of the "scale about centre" baseline, i.e. whatever a
-    // fresh zoomPan value would need to reproduce exactly this transform.
-    var panDx = Math.round(currentZoomTransform.x - (WIDTH / 2) * (1 - k));
-    var panDy = Math.round(currentZoomTransform.y - (HEIGHT / 2) * (1 - k));
-
-    // Full file content, ready to replace the *entire* contents of
-    // docs/javascripts/researcher-graph-layout.js with — deliberately not a
-    // fragment meant to be spliced into specific properties by hand, since
-    // that's an easy way to end up with a subtly broken file (duplicated
-    // content from re-pasting, a misplaced brace, etc.) that silently stops
-    // the graph from picking up any of its config at all.
-    var out = document.getElementById("output");
-    out.value =
-      "// Editable layout config for the Active Projects researcher graph\n" +
-      "// (docs/javascripts/researcher-graph.js, rendered on\n" +
-      "// docs/active-projects/index.md). Loaded BEFORE that script in\n" +
-      "// mkdocs.yml's extra_javascript — same \"config file loads first, sets a\n" +
-      "// window global, main script reads it\" pattern as\n" +
-      "// javascripts/ginger-config.js -> javascripts/ginger-chat.js.\n" +
-      "//\n" +
-      "// THIS is the file to edit/paste into after a layout pass — nothing in\n" +
-      "// researcher-graph.js itself needs to change. Regenerate the\n" +
-      "// `lockedPositions` / `zoomScale` / `zoomPan` values below with\n" +
-      "// tools/active-projects-graph-layout-editor.html (drag nodes to arrange\n" +
-      "// them — researchers included, not just projects/skills — zoom/pan to the\n" +
-      "// view you want, then click \"Export locked positions\") rather than\n" +
-      "// hand-guessing them. See \"Updating the Active Projects graph\" in\n" +
-      "// AGENTS.md for the full workflow.\n" +
-      "//\n" +
-      "// Generated at canvas size " + WIDTH + "x" + HEIGHT + " (see the \"Canvas width\"\n" +
-      "// field above) — small differences from the live page's actual,\n" +
-      "// responsive width are tolerated fine; for an exact match, set that\n" +
-      "// field to the live page's measured width before exporting.\n" +
-      "window.__RESEARCHER_GRAPH_LAYOUT__ = {\n" +
-      "  // Small { dx, dy } touch-up (pixels) on top of the automatic ring\n" +
-      "  // placement, hub nodes (projects/skills) only. Keyed by node label\n" +
-      "  // (matching researchers.csv/projects.csv, not the internal node id). Use\n" +
-      "  // this for a minor adjustment to an already-reasonable ring position.\n" +
-      "  nudges: " + serializePositionsMap(START_POSITION_NUDGES) + ",\n\n" +
-      "  // Full { dx, dy } position (pixels, offset from canvas centre) for *any*\n" +
-      "  // node — researcher, project, or skill — that PERMANENTLY FIXES it there\n" +
-      "  // (sets n.fx/n.fy, not just n.x/n.y, so d3-force never moves it via\n" +
-      "  // simulated forces), reproducing exactly what dropping/pinning a node in\n" +
-      "  // the layout-editor tool shows. Keyed by node label. A site visitor can\n" +
-      "  // still drag a locked node away in their own view; it resets to this\n" +
-      "  // position on their next page load.\n" +
-      "  lockedPositions: " + serializePositionsMap(lockedPositions, function (label) { return labelType[label]; }) + ",\n\n" +
-      "  zoomScale: " + k.toFixed(3) + ",\n" +
-      "  zoomPan: { dx: " + panDx + ", dy: " + panDy + " }\n" +
-      "};\n";
-
-    out.style.display = "block";
-    out.focus();
-    out.select();
-    try { document.execCommand("copy"); } catch (e) { /* ignore */ }
-  };
 })();
 </script>
 </body>
