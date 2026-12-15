@@ -1,0 +1,42 @@
+[
+  {
+    "name": "BIDS",
+    "description": "The Brain Imaging Data Structure (BIDS) is a standard for organizing and describing neuroimaging data. Using BIDS, your data will be more easily shared and reused by other researchers and allow you to use standard analysis pipelines or BIDS apps. See the full specification for BIDS [here](https://bids.neuroimaging.io/index.html)."
+  },
+  {
+    "name": "Clinical research",
+    "description": "Experience in multiple aspects of conducting clinical research, including study design, ethical applications and documentation, recruitment of patients, data collection, and analysis."
+  },
+  {
+    "name": "ExploreASL",
+    "description": "A matlab-based toolbox for processing and analyzing ASL data. ExploreASL documentation can be found [here](https://exploreasl.github.io/Documentation/latest/)."
+  },
+  {
+    "name": "FDT",
+    "description": "FDT (FMRIB's Diffusion Toolbox) is a toolbox for diffusion MRI analysis in FSL. [FDT documentation](https://web.mit.edu/fsl_v5.0.10/fsl/doc/wiki/FDT.html)."
+  },
+  {
+    "name": "git",
+    "description": "Git is a version control program for tracking scripts and code changes. Using git is essential for collaborative development and maintaining a history of your work. There is an excellent PhD course ([Collaborative Research with Git](https://doctoralcourses.application.ki.se/fubasextern/info?kurs=K8F6106), 1.5 HEC) given at KI every year."
+  },
+  {
+    "name": "MNE",
+    "description": "A Python-based framework for processing and analyzing MEG and EEG data. MNE documentation can be found [here](https://mne.tools/stable/index.html)."
+  },
+  {
+    "name": "PETPrep",
+    "description": "A BIDS-app for preprocessing PET data. See documentation [here](https://petprep.readthedocs.io/en/latest/index.html)."
+  },
+  {
+    "name": "PI",
+    "description": "Arguably the most important research skill, including management of funding, ethical approval, and supervision of projects."
+  },
+  {
+    "name": "RedCap",
+    "description": "RedCap is a secure web application for building and managing online surveys and databases. It is one of few [platforms at KI](https://medarbetare.ki.se/forskarstod/hantera-forskningsdata/skapa-samla-in-och-lagra-forskningsdata/redcap/introduktion-till-redcap) that allow for collecting personal information."
+  },
+  {
+    "name": "Solena",
+    "description": "Solena is Matlab based in-house software used at [BMIC](https://ki.se/en/research/research-infrastructure-and-environments/core-facilities-for-research/brain-molecular-imaging-centre-bmic) for analyzing and visualizing PET data."
+  }
+]
