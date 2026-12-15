@@ -30,13 +30,15 @@ window.__RESEARCHER_GRAPH_LAYOUT__ = {
   // still drag a locked node away in their own view; it resets to this
   // position on their next page load.
   lockedPositions: {
-    "Johan Lundberg": { dx: -35, dy: 90 },  // researcher
-    "Daniel Lundqvist": { dx: 182, dy: 79 },  // researcher
-    "Jörgen Rosén": { dx: 32, dy: 189 },  // researcher
-    "Binocular Emotions": { dx: 253, dy: 28 },  // project
-    "KIMAGINE": { dx: 145, dy: 171 },  // project
-    "DENSE": { dx: 93, dy: -174 },  // project
-    "SA-MOVE": { dx: 335, dy: -133 },  // project
+    "CAPSI": { dx: -80, dy: 147 },  // project
+    "PSIPET": { dx: -199, dy: -107 },  // project
+    "ERAP": { dx: -453, dy: -176 },  // project
+    "Binocular Emotions": { dx: 191, dy: 3 },  // project
+    "SLEMEG": { dx: 393, dy: 75 },  // project
+    "KIMAGINE": { dx: 264, dy: 221 },  // project
+    "DENSE": { dx: 446, dy: -70 },  // project
+    "SA-MOVE": { dx: 233, dy: -164 },  // project
+    "DIMMER-PD": { dx: -450, dy: 83 },  // project
   },
 
   zoomScale: 0.871,
