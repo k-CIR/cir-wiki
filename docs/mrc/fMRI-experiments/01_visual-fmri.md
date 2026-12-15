@@ -3,7 +3,7 @@ title: Visual fMRI experiments
 ---
 
 ### Checkerboard stimulus
-The repository [mrc-fmri-visual](https://github.com/k-CIR/mrc-fmri-visual) contains an example of a checkerboard stimulus for fMRI experiments. The stimulus is implemented in PsychoPy and can be run on a computer with a keyboard for testing before implementing it in the scanner.
+The repository [mrc-fmri-visual](https://github.com/k-CIR/mrc-fmri-visual){target="_blank"} contains an example of a checkerboard stimulus for fMRI experiments. The stimulus is implemented in PsychoPy and can be run on a computer with a keyboard for testing before implementing it in the scanner.
 
 ![n-back task]({{ picture_path }}/fmri-checkerboard.png){ width="800" }
 /// caption
