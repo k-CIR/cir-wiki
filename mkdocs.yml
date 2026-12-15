@@ -64,6 +64,7 @@ extra_javascript:
   - javascripts/ginger-chat.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
   - https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js
+  - javascripts/researcher-graph-layout.js
   - javascripts/researcher-graph.js
 
 markdown_extensions:
@@ -179,7 +180,10 @@ nav:
     - mrc/index.md
     - mrc/mrc-bids.md
     - mrc/mrc-cir-protocol.md
-    # - mrc/mrc-cir-data-template.md
+    - fMRI experiments:
+      - mrc/fMRI-experiments/index.md
+      - Visual: mrc/fMRI-experiments/01_visual-fmri.md
+      - Response buttons: mrc/fMRI-experiments/02_response.md
     - Response Equipment: 
         - mrc/response-equipment/
   #- Server:

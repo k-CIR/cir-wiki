@@ -56,6 +56,19 @@
     fill: var(--md-accent-fg-color);
 }
 
+/* Inline feedback icons: used in 04_ciri_chat.md to describe the chat
+   widget's thumb-up/thumb-down buttons without relying on emoji glyphs.
+   Sized to flow with the surrounding paragraph text; colored via
+   currentColor so it automatically matches the current color scheme, same
+   approach as the live buttons' own .ginger-chat__feedback-icon rule in
+   ginger-chat.css. */
+.md-typeset .ciri-feedback-icon {
+    width: 0.9em;
+    height: 0.9em;
+    vertical-align: -0.1em;
+    fill: currentColor;
+}
+
 /* Tooltip bubble: larger, more readable text.
    Material 9.6 renders title-based tooltips as .md-tooltip2, whose inner box
    defaults to font-size 0.5rem. The legacy .md-tooltip is used by annotations. */

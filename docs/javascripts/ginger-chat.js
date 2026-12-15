@@ -56,6 +56,20 @@
     });
   }
 
+  // Flat, single-path thumb icons (sourced from svgrepo.com/svg/545224 and
+  // .../545221). The original fills are stripped so the icon follows the
+  // button's `color` via `fill: currentColor` in ginger-chat.css, instead of
+  // a fixed hex value — that is what keeps the icon visibly contrasting
+  // against both the light and dark (slate) MkDocs Material color schemes.
+  const THUMB_UP_ICON =
+    '<svg class="ginger-chat__feedback-icon" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">' +
+    '<path d="M732.535 840.826l122.182-384h-259.66l51.349-134.191c13.712-35.836 1.821-76.417-29.065-99.185l-37.275-27.477L379.41 456.826h-42.343v384h395.468z m76.587 40.738c-8.45 26.559-33.117 44.595-60.987 44.595H251.734V371.492h85.658l187.78-244.114c21.24-27.612 60.662-33.165 88.703-12.495l54.099 39.879c61.771 45.534 85.555 126.698 58.129 198.37l-7.025 18.36h135.639c57.754 0 98.828 56.172 81.317 111.207L809.122 881.564z m-706.721 44.595V371.492h85.333v554.667h-85.333z"></path>' +
+    "</svg>";
+  const THUMB_DOWN_ICON =
+    '<svg class="ginger-chat__feedback-icon" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">' +
+    '<path d="M287.199 192L165.017 576h259.66l-51.349 134.19c-13.712 35.836-1.82 76.418 29.065 99.185l37.275 27.477L640.324 576h42.343V192H287.199z m-76.587-40.738c8.45-26.559 33.117-44.595 60.987-44.595H768v554.666h-85.658l-187.78 244.115c-21.24 27.611-60.662 33.164-88.703 12.494l-54.099-39.879c-61.771-45.534-85.555-126.697-58.129-198.369l7.025-18.361H165.017c-57.754 0-98.828-56.171-81.317-111.207l126.912-398.864z m706.721-44.595v554.666H832V106.667h85.333z"></path>' +
+    "</svg>";
+
   function buildTypingEl() {
     const message = document.createElement("div");
     message.className = "ginger-chat__message ginger-chat__message--assistant";
@@ -224,13 +238,13 @@
         goodBtn.type = "button";
         goodBtn.className = `ginger-chat__feedback-btn${message.feedback === "good" ? " ginger-chat__feedback-btn--active" : ""}`;
         goodBtn.setAttribute("aria-label", "Good response");
-        goodBtn.textContent = "👍";
+        goodBtn.innerHTML = THUMB_UP_ICON;
 
         const badBtn = document.createElement("button");
         badBtn.type = "button";
         badBtn.className = `ginger-chat__feedback-btn${message.feedback === "bad" ? " ginger-chat__feedback-btn--active" : ""}`;
         badBtn.setAttribute("aria-label", "Bad response");
-        badBtn.textContent = "👎";
+        badBtn.innerHTML = THUMB_DOWN_ICON;
 
         bar.appendChild(goodBtn);
         bar.appendChild(badBtn);

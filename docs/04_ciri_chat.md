@@ -1,194 +1,33 @@
 # CIRI (CIR Information Retrieval Interface)
 
-CIRI is the CIR wiki chat assistant. It answers questions using content from this wiki and is intended to help users find the right page, section, or workflow more quickly.
+CIRI is a chat assistant built into the wiki. It answers questions using the wiki's own content, so you can ask a question in plain language instead of hunting through pages and sections yourself.
 
-## What CIRI does
+Click the **Ask CIRI** button in the bottom right corner of the page to open the chat panel.
 
-- answers questions about CIR wiki content
-- grounds answers in indexed documentation when possible
-- turns citations into inline links in the answer text
-- asks the user to choose a category when a question is too broad
-- shows a contribution nudge when no confident grounded answer was found
-- collects thumbs-up / thumbs-down feedback for development
+## What CIRI can help with
 
-## Where the chat appears
+- Finding the right page or section for a topic ("Where do I find info on connecting to SPICE?")
+- Step-by-step instructions ("How do I request access to the CIR server?")
+- Quick definitions ("What is BIDS?")
+- Who works on what ("Who knows MNE?", "What projects use 7T MRI?")
 
-The chat UI is injected into the MkDocs site by:
+If your question is broad and could mean several things, CIRI may ask you to pick a category first instead of guessing.
 
-- `docs/javascripts/ginger-chat.js`
-- `docs/assets/ginger-chat.css`
-- `mkdocs.yml`
+## Answers and sources
 
-The widget is currently configured to enable itself automatically on local development hosts (`localhost` and `127.0.0.1`). Its default backend URL is `http://127.0.0.1:8000`.
+CIRI only answers from what is actually written on this wiki - it does not search the internet and does not invent facts. Where it cites a page, the relevant terms in the answer become a clickable link that opens the source page in a new tab, so you can always check the original context for yourself.
 
-## User-facing behaviour
+If CIRI can't find a confident answer in the wiki, it will say so directly, and it will point you to the [Contribute to this wiki](03_contribute_to_wiki.md) page so you (or someone else) can add the missing information. If you give CIRI feedback on an answer, it will also be logged for review and improvement. Remember, this is a wiki - it is always a work in progress, and your contributions are welcome.
 
-### Grounded answers
+## Limitations
+- CIRI only knows what is written on the wiki. If a page is outdated, missing, or unclear, CIRI's answer will be too.
+- CIRI can misunderstand a question or miss an answer that technically exists on the wiki, especially for oddly phrased questions.
+- wiki may be rephrased or summarized rather than quoted exactly - check the linked source page before relying on specifics like exact commands, paths, or settings.
+- Obviously, CIRI is not a substitute for asking a colleague or the person responsible for a facility when something is urgent, ambiguous, or not yet documented. It is mainly intended to help you find the right page or section on the wiki.
 
-When CIRI finds relevant wiki content, it returns an answer based on the indexed documentation. Citation markers are converted into inline Markdown links that open the relevant wiki page in a new tab.
+## Feedback and logging
+If you find a problem, please [contribute to the wiki](03_contribute_to_wiki.md) to fix it, submit and [issue](https://github.com/k-CIR/cir-wiki/issues) on the wikis GitHub-page, or give CIRI feedback on the answer so it can be improved.
 
-### Clarification answers
+Every answer has <svg class="ciri-feedback-icon" viewBox="0 0 1024 1024" role="img" aria-label="thumbs up"><path d="M732.535 840.826l122.182-384h-259.66l51.349-134.191c13.712-35.836 1.821-76.417-29.065-99.185l-37.275-27.477L379.41 456.826h-42.343v384h395.468z m76.587 40.738c-8.45 26.559-33.117 44.595-60.987 44.595H251.734V371.492h85.658l187.78-244.114c21.24-27.612 60.662-33.165 88.703-12.495l54.099 39.879c61.771 45.534 85.555 126.698 58.129 198.37l-7.025 18.36h135.639c57.754 0 98.828 56.172 81.317 111.207L809.122 881.564z m-706.721 44.595V371.492h85.333v554.667h-85.333z"></path></svg> / <svg class="ciri-feedback-icon" viewBox="0 0 1024 1024" role="img" aria-label="thumbs down"><path d="M287.199 192L165.017 576h259.66l-51.349 134.19c-13.712 35.836-1.82 76.418 29.065 99.185l37.275 27.477L640.324 576h42.343V192H287.199z m-76.587-40.738c8.45-26.559 33.117-44.595 60.987-44.595H768v554.666h-85.658l-187.78 244.115c-21.24 27.611-60.662 33.164-88.703 12.494l-54.099-39.879c-61.771-45.534-85.555-126.697-58.129-198.369l7.025-18.361H165.017c-57.754 0-98.828-56.171-81.317-111.207l126.912-398.864z m706.721-44.595v554.666H832V106.667h85.333z"></path></svg> buttons - use them to tell us whether an answer was useful or not. A thumbs-down lets you add a short comment about what was wrong or missing, which helps prioritize what to fix or document better.
 
-If a question is too broad, CIRI may ask the user to choose between several categories first. These options are rendered as clickable links to the corresponding wiki sections.
-
-### No grounded answer
-
-If CIRI cannot find a confident grounded answer, it marks the response as ungrounded and shows a short prompt linking to the page for contributing to the wiki:
-
-- `/03_contribute_to_wiki/`
-
-### Feedback and logging notice
-
-Each assistant response can show:
-
-- 👍 for a useful answer
-- 👎 for an unhelpful answer, with an optional free-text comment
-
-The chat footer also displays a permanent notice that conversations are logged for development purposes.
-
-## Privacy and logging
-
-The current implementation logs development feedback to:
-
-- `ginger_chat_backend/eval/feedback.jsonl`
-
-Each feedback entry contains:
-
-- timestamp
-- message ID
-- preceding user question
-- assistant answer
-- feedback type (`good` or `bad`)
-- optional comment
-
-Contributors should treat this file as development data and review its handling carefully before enabling CIRI in broader environments.
-
-## Architecture overview
-
-### Frontend
-
-The browser-side chat code is in:
-
-- `docs/javascripts/ginger-chat.js`
-- `docs/assets/ginger-chat.css`
-
-Responsibilities include:
-
-- rendering the chat panel
-- sending messages to the backend
-- rendering Markdown answers using `marked`
-- applying external-link attributes
-- showing feedback controls and the contribution nudge
-- posting feedback to the backend
-
-### Backend
-
-The backend is a FastAPI app in `ginger_chat_backend/app/`.
-
-Important files:
-
-- `main.py` — API routes, citation/link formatting, feedback logging
-- `models.py` — request and response models
-- `llm.py` — answer generation and citation extraction
-- `query_planner.py` — retrieval planning and clarification categories
-- `wiki_index.py` — indexing and retrieval over the docs tree
-
-Main endpoints:
-
-- `GET /health`
-- `POST /api/chat`
-- `POST /api/feedback`
-
-## Running CIRI locally
-
-### 1. Install backend dependencies
-
-```bash
-cd ginger_chat_backend
-pip install -r requirements.txt
-```
-
-### 2. Start the backend
-
-```bash
-uvicorn app.main:app --reload
-```
-
-By default the local frontend expects the backend at `http://127.0.0.1:8000`.
-
-### 3. Start the wiki site
-
-From the repository root:
-
-```bash
-mkdocs serve
-```
-
-Open the local MkDocs URL in a browser. On local hosts, the CIRI button should be visible.
-
-## Configuration
-
-The backend reads its settings from environment variables in `ginger_chat_backend/app/config.py`.
-
-Current variables include:
-
-- `GINGER_CHAT_DOCS_ROOT`
-- `GINGER_CHAT_AZURE_API_KEY`
-- `CIR_AZURE_API`
-- `GINGER_CHAT_AZURE_ENDPOINT`
-- `GINGER_CHAT_AZURE_API_VERSION`
-- `GINGER_CHAT_AZURE_DEPLOYMENT`
-- `GINGER_CHAT_PLANNING_MODEL`
-- `GINGER_CHAT_ALLOWED_ORIGINS`
-- `GINGER_CHAT_RETRIEVAL_TOP_K`
-- `GINGER_CHAT_CHUNK_SIZE`
-- `GINGER_CHAT_CHUNK_OVERLAP`
-- `GINGER_CHAT_SOURCE_CHAR_LIMIT`
-- `GINGER_CHAT_SITE_BASE_URL`
-- `GINGER_CHAT_EVAL_BASE_URL`
-
-Notes:
-- `GINGER_CHAT_DOCS_ROOT` controls which docs tree is indexed
-- `GINGER_CHAT_SITE_BASE_URL` is used when building source URLs
-
-## Frontend runtime configuration
-
-The frontend can be adjusted through `window.__GINGER_CHAT_CONFIG__` before `ginger-chat.js` runs.
-
-Supported runtime keys in the current implementation are:
-
-- `assistantName`
-- `apiBaseUrl`
-- `enabled`
-- `maxHistoryMessages`
-- `placeholder`
-- `welcomeMessage`
-
-## Content and answer formatting
-
-CIRI formats answers in a few specific ways:
-
-- Markdown in answers is rendered with `marked`
-- citation markers such as `[N]` are normalized into inline Markdown links in the backend
-- assistant sources are still returned in the API payload, even though the separate sources card is no longer rendered in the UI
-- clarification options are formatted as linked bullet items when the option can be mapped to a known wiki route
-
-## Development notes
-
-- The chat widget is currently optimized for local development and evaluation.
-- The frontend rebuilds the message list on every render, so message-level UI state is stored directly on `state.messages` objects.
-- Feedback submission is fire-and-forget on the frontend; failed feedback requests do not interrupt chat usage.
-- `open(..., "a")` creates `feedback.jsonl` automatically if it does not already exist.
-
-## Validation checklist
-
-When changing CIRI, verify at least the following:
-
-1. local MkDocs pages load the chat widget
-2. `POST /api/chat` returns answers and renders Markdown correctly
-3. inline citation links open the expected pages
-4. clarification options render as links when available
-5. ungrounded answers show the contribution nudge
-6. 👍 and 👎 feedback create entries in `ginger_chat_backend/feedback.jsonl`
-7. the logging notice remains visible in the chat footer
-8. backend syntax checks and frontend syntax checks still pass
+Conversations with CIRI are logged for development purposes, never paste sensitive personal information into chatbots on the internet.
