@@ -1,5 +1,9 @@
 [
   {
+    "name": "3D-printing",
+    "description": "Experience in 3D printing, including design and printing of custom parts for research equipment. NatMEG has a 3D printer available for use by researchers."
+  },
+  {
     "name": "BIDS",
     "description": "The Brain Imaging Data Structure (BIDS) is a standard for organizing and describing neuroimaging data. Using BIDS, your data will be more easily shared and reused by other researchers and allow you to use standard analysis pipelines or BIDS apps. See the full specification for BIDS [here](https://bids.neuroimaging.io/index.html)."
   },
@@ -16,12 +20,20 @@
     "description": "FDT (FMRIB's Diffusion Toolbox) is a toolbox for diffusion MRI analysis in FSL. [FDT documentation](https://web.mit.edu/fsl_v5.0.10/fsl/doc/wiki/FDT.html)."
   },
   {
+    "name": "FieldTrip",
+    "description": "A Matlab-based toolbox for processing and analyzing MEG and EEG data. FieldTrip documentation can be found [here](https://www.fieldtriptoolbox.org/)."
+  },
+  {
     "name": "git",
     "description": "Git is a version control program for tracking scripts and code changes. Using git is essential for collaborative development and maintaining a history of your work. There is an excellent PhD course ([Collaborative Research with Git](https://doctoralcourses.application.ki.se/fubasextern/info?kurs=K8F6106), 1.5 HEC) given at KI every year."
   },
   {
     "name": "MNE",
     "description": "A Python-based framework for processing and analyzing MEG and EEG data. MNE documentation can be found [here](https://mne.tools/stable/index.html)."
+  },
+  {
+    "name": "Neurobs Presentation",
+    "description": "Presentation is a software package for stimulus delivery and experimental control. It is used in many MEG and EEG experiments. Neurobs Presentation documentation can be found [here](https://www.neurobs.com/presentation)."
   },
   {
     "name": "PETPrep",
