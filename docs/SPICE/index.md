@@ -1,12 +1,14 @@
 ---
 title: SPICE
 ---
-!!! warning "Issues during December"
-    During December 2026, a network controller for SPICE has being causing issues with connecting to the servers disk-array. This has caused repeated and extreme, slow-downs of read/write speeds as disks are being reconnected. The vendor support is aware of the issue and working on a fix - hopefully soon.
 
 ## The Shared Platform for Imaging in the CIR Environment (SPICE)
-
 If you collect data at CIR, you are provided with access to the CIR high performace cluster nicknamed **SPICE** (Shared Platform for Imaging in the CIR Environment). With 256 CPU cores, 2.3 Terrabyte of RAM and 1 Petabyte of fast storage SPICE is designed with neuroimaging and data analysis in mind, providing a powerful and flexible environment for processing large datasets. Standard software such as Matlab, Python, FSL, SPM, FreeSurfer and AFNI are installed and ready to use. You can also install your own software if needed.
+
+## Emphasis on _shared_
+Theres a few ways to set up a storage/compute environment. The experience at CIR is that during the lifecycle of an imaging project, light pre-processing and QC of data is done continously as data is collected and is not very time-sensitive. At the end of a project, significant compute power is needed in bursts over a month or three to run final analysis and generate results. To meet these requirements, with low thresholds to accessing compute power, SPICE was designed with no virtualization (to avoid overhead), job scheduling (to avoid complexity), or usage-limits (to allow access to significant compute resources). 
+
+Users are expected to _share_ the compute resources by limiting the number of parallel jobs they run and lowering the priority of longer-running or less time-sensitive jobs with `nice`. We all know of the [tragedy of the commons](https://en.wikipedia.org/wiki/Tragedy_of_the_commons){target="_blank"}, and generally the resources available on SPICE are sufficient for all projects at CIR.
 
 ## Get user access
 To get access to SPICE you need to be a member of a research group that has an active project at CIR. Fill out the [the webform on the KI web page](https://ki.se/en/research/research-areas-centres-and-networks/research-centres/centre-for-imaging-research-cir/request-to-access-the-cir-server){target="_blank"} to request a new user account. Access is granted after approval by the projects PI.
